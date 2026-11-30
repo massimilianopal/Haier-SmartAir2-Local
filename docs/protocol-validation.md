@@ -100,3 +100,7 @@ The owner's first passive observation is recorded in [Nebula passive observation
 ### Stage C evidence update — existing LAN temperature command
 
 [Observation 06](evidence/nebula-ha-temperature-06.md) confirms one 4D5F command changes the requested setpoint and clears an unrelated horizontal oscillation bit (0003→0001). Owner observed physical motion stop on both axes; vertical enable still set, so physical motion is not equivalent to the configured flag. Immediate RX kept dynamic word9 bit 4 despite outgoing zero. A poll and mutation overlapped; the poll response arrived after the write TX with old state. Correlate 02/6D01 and check postconditions, serialize all requests, accept 06 as state not ACK. Full write-mask verification remains pending. Observe dedicated power off next; any test of off-state edits needs separate agreement.
+
+### Stage C evidence update — dedicated OFF and off-state source behavior
+
+[Observation 07](evidence/nebula-ha-off-07.md) observes dedicated 4D03 with matching applied-state 02/6D01 in 389 ms followed by 06; power bit clears, mode/fan/setpoint/swing settings retained. Later polls reach 1.445 s; no timing cause or final timeout inferred. The existing pinned HA adapter changes local temperature/fan/swing fields when off but gates network apply on power; an off-state UI edit may therefore be local/temporary rather than a safe appliance write. Observe without forcing a raw group command. Explicit ON, independent mask preservation and low/sentinel temperature behavior remain open.

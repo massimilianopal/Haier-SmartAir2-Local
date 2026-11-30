@@ -68,7 +68,7 @@ Every lifecycle transition, including failed partial setup, cancellation, unload
 - When a write outcome is uncertain, perform a read-only sync. Never automatically repeat a state-mutating command after disconnection. Pending user jobs must settle (success/error/cancel) and must not become delayed commands after recovery.
 - Use a single freshness/heartbeat policy. Prefer unsolicited valid state when available; avoid duplicate polling in HA and the protocol client.
 
-Provisional timings for evaluation, not verified protocol requirements: 5 s connect timeout, 3 s response deadline, minimum 150 ms gap, probe approximately every 15 s when silent, stale after approximately 45 s or repeated probe failure, capped reconnect delay up to 30 s including jitter. Use monotonic time for elapsed duration; tune with hardware evidence.
+Provisional timings for evaluation, not verified protocol requirements: 5 s connect timeout, 3 s response deadline, minimum 150 ms gap, probe approximately every 15 s when silent, stale after approximately 45 s or repeated probe failure, capped reconnect delay up to 30 s including jitter. Use monotonic time for elapsed duration; tune with hardware evidence. Observation 07 records successful query delays up to about 1.45 s after OFF, so do not lower provisional response deadlines to the usual subsecond turnaround.
 
 ## Home Assistant adapter
 
