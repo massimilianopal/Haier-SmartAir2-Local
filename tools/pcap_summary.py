@@ -124,22 +124,34 @@ for (sid, direction), (_, octets, conflicts) in streams.items():
 print("Acquisizione:", dict(counts))
 print("Sessioni TCP:", len(sessions), "| Frame candidati:", len(frames))
 last = {}
+latest_02 = {}
 for t,sid,direction,h,p,checksum,valid in sorted(frames):
     seq = int.from_bytes(h[72:76],"big")
     typ, op = p[9], int.from_bytes(p[10:12],"big")
     mac_ok = bool(re.fullmatch(b"[0-9A-Fa-f]{12}", h[40:52]))
     ident = h[40:52].upper()
     query = valid and direction=="TX" and typ==1 and op==0x4d01 and len(p)==13
-    status = valid and direction=="RX" and typ==6 and op==0x6d01 and len(p)==37
+    status = valid and direction=="RX" and typ in (2,6) and op==0x6d01 and len(p)==37
     print(f"S{sid} +{t-start:.3f}s {direction} seq={seq} marker={h[2:4].hex()} len={len(p)} "
           f"inner_len={p[2]} flags={p[3]:02x} type={typ:02x} op={op:04x} "
           f"chk={p[-1]:02x}/{checksum:02x} wire_valid={valid} mac_format={mac_ok} seq_hi_zero={seq<=255}")
     if query:
         last[sid,seq] = (t,ident)
     if status:
-        prev = last.pop((sid,seq),None)
-        print("  stessa_seq:", (f"query +{(t-prev[0])*1000:.1f} ms MAC_match={ident==prev[1]}"
-                                  if prev else "nessuna query visibile con stessa seq"))
+        if typ == 2:
+            prev = last.pop((sid,seq),None)
+            print("  stessa_seq:", (f"query +{(t-prev[0])*1000:.1f} ms MAC_match={ident==prev[1]}"
+                                      if prev else "nessuna query visibile con stessa seq"))
+            latest_02[sid] = (t,seq,ident,p)
+        else:
+            prev02 = latest_02.pop(sid,None)
+            if prev02:
+                t02,seq02,mac02,p02 = prev02
+                diffs = [i for i in range(36) if p[i] != p02[i]]
+                print(f"  precedente_02: seq={seq02} +{(t-t02)*1000:.1f} ms "
+                      f"MAC_match={ident==mac02} data_equal={p[12:36]==p02[12:36]} diff_offsets={diffs}")
+            else:
+                print("  precedente_02: non visibile")
         word = lambda n: int.from_bytes(p[n:n+2],"big")
         print(f"  ambiente_word={word(12)} byte13={p[13]} byte15={p[15]} "
               f"mode={word(22)} fan={word(24)} swing={word(26):04x} "
