@@ -6,7 +6,7 @@
 
 The design targets the plaintext word-based SmartAir2 dialect, not every device using the SmartAir2 app. Reliability takes priority over advanced capability coverage. Reject unrecognized frame formats rather than guessing. See [protocol evidence](protocol.md) and [compatibility](compatibility.md).
 
-The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
+The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. Separate oscillation from fixed louver orientations: the Nebula remote provides both, but the LAN position encoding is still being mapped. Do not claim or overwrite unverified orientations; expose only verified capabilities. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
 
 ## Planned component layout
 
@@ -74,7 +74,7 @@ Provisional timings for evaluation, not verified protocol requirements: 5 s conn
 
 Use config entries with typed runtime data and stable MAC-backed identifiers, device registry and per-device coordinator. UI setup must validate an actual read-only status response; update IP with reconfigure while ensuring the same identity and preventing duplicate entries. Use current native temperature properties (`native_current_temperature`, `native_target_temperature`, `_attr_native_temperature_unit`); choose minimum supported Core after confirming target HA version.
 
-Use a push coordinator with no duplicated polling if unsolicited state is established; otherwise select the appropriate local polling classification. All entity state properties are non-blocking. Explicitly set unavailable on stale/lost communication. Capability flags must depend on validated profile, not generic Haier assumptions. No compressor-action inference from HVAC mode alone.
+Use a push coordinator with no duplicated polling for the reference Nebula, whose unsolicited status has been observed; retain one protocol-level bounded query/freshness policy. For future profiles, classify data fetching according to verified behavior. All entity state properties are non-blocking. Explicitly set unavailable on stale/lost communication. Capability flags must depend on validated profile, not generic Haier assumptions. No compressor-action inference from HVAC mode alone.
 
 Diagnostics: connection state, last valid communication, state age, reconnect/timeout/error counters, sanitized cause and integration/protocol version. Redact MAC, local IP, hostnames, device names and any raw frames; logs must be rate-limited and safe for sharing. EN/IT config flow, reconfigure, errors and entity names.
 

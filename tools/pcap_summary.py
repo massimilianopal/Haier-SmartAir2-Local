@@ -126,6 +126,7 @@ print("Sessioni TCP:", len(sessions), "| Frame candidati:", len(frames))
 last = {}
 latest_02 = {}
 session_ident = {}
+last_status = {}
 for t,sid,direction,h,p,checksum,valid in sorted(frames):
     seq = int.from_bytes(h[72:76],"big")
     typ, op = p[9], int.from_bytes(p[10:12],"big")
@@ -152,6 +153,13 @@ for t,sid,direction,h,p,checksum,valid in sorted(frames):
               f"flags9={word(28):04x} flags10={word(30):04x} "
               f"word11={word(32):04x} setpoint={word(34)+16} power={word(28)&1}")
     if status:
+        prior = last_status.get((sid,ident))
+        changed = [i for i in range(12,36) if prior is not None and p[i] != prior[i]]
+        if prior is None:
+            print("  status_data_diff: baseline")
+        elif changed:
+            print(f"  status_data_diff_offsets={changed}")
+        last_status[sid,ident] = p
         if typ == 2:
             latest_02[sid] = (t,seq,ident,p)
         else:
