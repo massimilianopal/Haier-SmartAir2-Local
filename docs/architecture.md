@@ -6,7 +6,7 @@
 
 The design targets the plaintext word-based SmartAir2 dialect, not every device using the SmartAir2 app. Reliability takes priority over advanced capability coverage. Reject unrecognized frame formats rather than guessing. See [protocol evidence](protocol.md) and [compatibility](compatibility.md).
 
-The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. Separate oscillation from fixed louver orientations: the Nebula remote provides both, but the LAN position encoding is still being mapped. Do not claim or overwrite unverified orientations; expose only verified capabilities. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
+The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. Separate oscillation from fixed louver orientations: the Nebula remote provides both; vertical oscillation bit 0 is verified, but the tested ordinary HEAT LAN state does not distinguish fixed inclinations. The horizontal flag and safe group-write behavior are pending. Do not claim or overwrite unverified orientations; expose only verified capabilities. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
 
 ## Planned component layout
 

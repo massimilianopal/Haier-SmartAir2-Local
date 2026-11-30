@@ -23,7 +23,7 @@ All offsets below are zero-based, relative to the inner frame unless marked enve
 | Current temperature 12–13 | B/W V2 interpret a big-endian word; D uses byte 13 if greater than 10, else byte 15 | Prefer the full word only after target corroboration; no heuristic fallback to another field. Unknown/sentinel values must not be fabricated |
 | Group 2, 14–15 | B treats low byte as outdoor temperature and high byte as air quality | Opaque until calibrated; cannot be treated as ambient merely because 13 is small |
 | Mode 22–23, fan 24–25 | Agreement on word-based mapping for D/B/W V2 | Confirm actual values and capability/mode restrictions; unknown enums are not coerced into defaults |
-| Swing 26–27 | B/W V2 vertical bit 0, horizontal bit 1; D treats any nonzero low byte as vertical | Decode bit 0 only if confirmed; do not expose horizontal swing or overwrite bit 1 |
+| Swing 26–27 | B/W V2 vertical bit 0, horizontal bit 1; D treats any nonzero low byte as vertical | Target observation 04 verifies vertical oscillation bit 0; individual fixed inclinations indistinguishable in tested HEAT status. Bit 1 needs independent validation before exposure or writes |
 | Power / flags 28–29 | D/B/W V2 power bit 0; B identifies health at bit 3 and additional flags | Confirm power; do not treat all other bits as writable, and do not clear confirmed unrelated features |
 | Misc flags 30–31, humidity 32–33 | B reads secondary flags and humidity, W V2 copies whole words into group writes | No supported write mask yet. Do not copy whole status words or blindly zero them; target evidence needed |
 | Setpoint 34–35 | D/B/W V2 use +16 °C offset; D clamps to 16–30 °C | Confirm legal range, step and words; no silent clamp or default from unrelated data |
@@ -88,3 +88,7 @@ The owner's first passive observation is recorded in [Nebula passive observation
 ### Stage B evidence update — IR controls and airflow mapping
 
 [Observation 03](evidence/nebula-ir-controls-03.md) corroborates setpoint and fan changes and an airflow word transition from 0000 to 0001. The physical remote's cyclic fixed/oscillating positions and the exact-model manufacturer manual require us to distinguish actual orientation from oscillation state. Upstream bit descriptions are candidates, not a complete position map. The offline helper now reports changed inner data offsets across successive ordinary status frames, without disclosing unknown payload values. Perform a one-axis-at-a-time mapping in the same HVAC mode; exact angles/horizontal features remain conditional and deferred until justified by target evidence.
+
+### Stage B evidence update — vertical louver cycle
+
+[Observation 04](evidence/nebula-ir-vertical-04.md) confirms bit 0 of word 8 represents vertical oscillation on the target: 0003 oscillating → 0002 throughout all fixed positions → 0003 oscillating. The only airflow change is inner byte 27; other changed bytes are telemetry/dynamic flags. Fixed inclinations remain indistinguishable in the observed 6D01 data. Bit 1 is strongly consistent with horizontal oscillation but requires an isolated horizontal cycle. The existing any-nonzero decoder misinterprets 0002 as vertical enabled; do not carry that assumption or blindly overwrite the other axis.
