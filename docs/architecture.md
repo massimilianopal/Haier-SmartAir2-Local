@@ -6,7 +6,7 @@
 
 The design targets the plaintext word-based SmartAir2 dialect, not every device using the SmartAir2 app. Reliability takes priority over advanced capability coverage. Reject unrecognized frame formats rather than guessing. See [protocol evidence](protocol.md) and [compatibility](compatibility.md).
 
-The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. Separate oscillation from fixed louver orientations: the Nebula remote provides both; vertical oscillation bit 0 and horizontal bit 1 are independently verified for reading, but the tested ordinary HEAT LAN state does not distinguish fixed inclinations. Safe group-write behavior remains pending; know both bits to avoid unrelated-axis changes. Horizontal write/UI is not yet in the approved initial scope. Do not claim or overwrite unverified orientations; expose only verified capabilities. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
+The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. Separate oscillation from fixed louver orientations: the Nebula remote provides both; vertical oscillation bit 0 and horizontal bit 1 are independently verified for reading, but the tested ordinary HEAT LAN state does not distinguish fixed inclinations. The existing group write has been observed clearing the unrelated horizontal bit during a temperature edit; safe preservation in the new implementation remains pending. Know both bits to avoid unrelated-axis changes. Horizontal write/UI is not yet in the approved initial scope. Do not claim or overwrite unverified orientations; expose only verified capabilities. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
 
 ## Planned component layout
 
@@ -60,7 +60,7 @@ Every lifecycle transition, including failed partial setup, cancellation, unload
 
 ## Commands and state
 
-- Single in-flight transaction per device; bounded queue or transaction lock, explicit deadline, pacing per telegram, sequence correlation within the current session.
+- Single in-flight transaction per device, including routine read queries as well as mutations; bounded queue or transaction lock, explicit deadline, pacing per telegram, sequence correlation within the current session. The target's observation 06 shows old poll state arriving after a group-write TX when the existing integration overlaps requests; avoid that race.
 - Separate requested from confirmed state. Decode valid responses into immutable snapshots; do not publish fabricated default temperatures, power state or ACK success.
 - Require fresh state for dependent read-modify-write operations. Preserve verified writable fields not being changed; do not blindly echo sensor values or unknown reserved bits.
 - Correlate command response by session, direction, type/subcommand, device identity and sequence where confirmed by hardware. Verify resulting state; a matching sequence alone is not proof the appliance applied a command.

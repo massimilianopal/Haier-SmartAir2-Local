@@ -96,3 +96,7 @@ The owner's first passive observation is recorded in [Nebula passive observation
 ### Stage B evidence update — horizontal louver cycle
 
 [Observation 05](evidence/nebula-ir-horizontal-05.md) independently verifies horizontal oscillation bit 1 with vertical bit 0 held set (0003→0001 through fixed positions→0003). All four two-bit combinations have been observed; neither axis reveals individual fixed positions in the tested ordinary HEAT status. The existing ddnlv group writer's 0000/0001 swing word may clear horizontal oscillation; observe a normal on-state parameter edit to test collateral changes safely. Keep horizontal write/UI and fixed-angle support conditional/deferred pending explicit scope review.
+
+### Stage C evidence update — existing LAN temperature command
+
+[Observation 06](evidence/nebula-ha-temperature-06.md) confirms one 4D5F command changes the requested setpoint and clears an unrelated horizontal oscillation bit (0003→0001). Owner observed physical motion stop on both axes; vertical enable still set, so physical motion is not equivalent to the configured flag. Immediate RX kept dynamic word9 bit 4 despite outgoing zero. A poll and mutation overlapped; the poll response arrived after the write TX with old state. Correlate 02/6D01 and check postconditions, serialize all requests, accept 06 as state not ACK. Full write-mask verification remains pending. Observe dedicated power off next; any test of off-state edits needs separate agreement.
