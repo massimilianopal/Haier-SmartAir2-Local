@@ -125,23 +125,34 @@ print("Acquisizione:", dict(counts))
 print("Sessioni TCP:", len(sessions), "| Frame candidati:", len(frames))
 last = {}
 latest_02 = {}
+session_ident = {}
 for t,sid,direction,h,p,checksum,valid in sorted(frames):
     seq = int.from_bytes(h[72:76],"big")
     typ, op = p[9], int.from_bytes(p[10:12],"big")
     mac_ok = bool(re.fullmatch(b"[0-9A-Fa-f]{12}", h[40:52]))
     ident = h[40:52].upper()
-    query = valid and direction=="TX" and typ==1 and op==0x4d01 and len(p)==13
+    command = valid and direction=="TX" and typ==1 and mac_ok
+    if command:
+        session_ident[sid] = ident
+        last[sid,seq] = (t,ident,op)
     status = valid and direction=="RX" and typ in (2,6) and op==0x6d01 and len(p)==37
     print(f"S{sid} +{t-start:.3f}s {direction} seq={seq} marker={h[2:4].hex()} len={len(p)} "
           f"inner_len={p[2]} flags={p[3]:02x} type={typ:02x} op={op:04x} "
           f"chk={p[-1]:02x}/{checksum:02x} wire_valid={valid} mac_format={mac_ok} seq_hi_zero={seq<=255}")
-    if query:
-        last[sid,seq] = (t,ident)
+    if direction == "RX":
+        known_ident = session_ident.get(sid)
+        print(f"  session_MAC_match={ident==known_ident if known_ident is not None else None}")
+        if valid and typ == 2:
+            prev = last.pop((sid,seq),None)
+            print("  stessa_seq:", (f"TX {prev[2]:04x} +{(t-prev[0])*1000:.1f} ms MAC_match={ident==prev[1]}"
+                                      if prev else "nessun TX visibile con stessa seq"))
+    if command and op == 0x4d5f and len(p) == 37:
+        word = lambda n: int.from_bytes(p[n:n+2],"big")
+        print(f"  group_set_candidate mode={word(22)} fan={word(24)} swing={word(26):04x} "
+              f"flags9={word(28):04x} flags10={word(30):04x} "
+              f"word11={word(32):04x} setpoint={word(34)+16} power={word(28)&1}")
     if status:
         if typ == 2:
-            prev = last.pop((sid,seq),None)
-            print("  stessa_seq:", (f"query +{(t-prev[0])*1000:.1f} ms MAC_match={ident==prev[1]}"
-                                      if prev else "nessuna query visibile con stessa seq"))
             latest_02[sid] = (t,seq,ident,p)
         else:
             prev02 = latest_02.pop(sid,None)
