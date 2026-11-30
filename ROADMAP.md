@@ -1,22 +1,23 @@
 # Roadmap
 
-**Current phase: 1 — design.** No production installation or public release is authorized at this point. GitHub Issues track decisions and work; this file records the milestone gates.
+**Current phase: 1 — design.** Architecture and initial scope approved on 2026-11-30 ([#1](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/1)); protocol, license and test gates remain open. No production installation or public release is authorized at this point. GitHub Issues track decisions and work; this file records the milestone gates.
 
 | Phase | Status | Exit criteria |
 | --- | --- | --- |
 | 0 — research | Complete for initial scope | Comparative source audit, documented evidence and open questions |
-| 1 — design | In progress | Approve v0.1.0 scope, architecture and safety semantics; settle protocol evidence, attribution and test plan |
-| 2 — implementation | Blocked on design approval | Independent asyncio client, word codec, HA integration, diagnostics and translations; automated tests |
+| 1 — design | In progress; architecture approved | Settle protocol evidence ([#2](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2)), attribution/license ([#3](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/3)) and HA compatibility/test plan ([#4](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/4)) |
+| 2 — implementation | Blocked on remaining design gates | Independent asyncio client, word codec, HA integration, diagnostics and translations; automated tests |
 | 3 — verification | Not started | Simulator/CI pass, hardware test with approved rollback, offline/reconnect and stability checks |
 | 4 — distribution | Not started | Explicit release/publication approval, license/notice clearance, installable HACS artifact, documentation |
 
-## Planned 0.1.0 (proposal)
+## Planned 0.1.0 (approved scope)
 
 - Plaintext word-based SmartAir2 over TCP 56800, with a tested device profile.
 - On/off, current and target temperatures, heating/cooling, supported fan speeds, vertical swing, physical IR state updates.
 - UI setup, IP reconfigure, MAC-backed identity, multi-device isolation, availability, EN/IT, redacted diagnostics.
 - One supervised session per device, bounded timeouts/backoff with jitter, validated frames, serialized transactions, no mutation replay.
 - Automated simulator and regression tests, support matrix, migration and rollback plan.
+- Temperature, fan and swing edits must never implicitly power on the unit; if safe off-state editing is unsupported, return a clear error without staging or replaying changes.
 - AUTO/SMART, DRY and FAN_ONLY are conditional on hardware validation and appropriate HA semantics.
 
 ## Deferred

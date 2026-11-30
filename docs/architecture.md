@@ -1,14 +1,14 @@
 # Architecture and 0.1.0 scope
 
-**Status: proposal — awaiting explicit design approval.** This document does not authorize implementation or changes to a live Home Assistant instance.
+**Status: approved design baseline — 2026-11-30 ([#1](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/1)).** Remaining Phase 1 gates must be resolved before implementation. This approval does not authorize physical-device testing, changes to a live Home Assistant instance or public release.
 
 ## Goals and boundaries
 
 The design targets the plaintext word-based SmartAir2 dialect, not every device using the SmartAir2 app. Reliability takes priority over advanced capability coverage. Reject unrecognized frame formats rather than guessing. See [protocol evidence](protocol.md) and [compatibility](compatibility.md).
 
-The initial climate entity should expose power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
+The approved initial climate scope includes power, ambient and target temperatures, heat/cool, validated fan speeds and vertical swing. Sync changes made with the original IR remote. AUTO/SMART, dry and fan-only require explicit hardware and HA semantic validation. Optional sensors and presets are out of the initial scope.
 
-## Proposed component layout
+## Planned component layout
 
 All runtime files will live under one HACS component directory. The protocol client must remain importable and testable without Home Assistant or Node.js.
 
@@ -78,11 +78,18 @@ Use a push coordinator with no duplicated polling if unsolicited state is establ
 
 Diagnostics: connection state, last valid communication, state age, reconnect/timeout/error counters, sanitized cause and integration/protocol version. Redact MAC, local IP, hostnames, device names and any raw frames; logs must be rate-limited and safe for sharing. EN/IT config flow, reconfigure, errors and entity names.
 
-## Decisions required
+## Decisions recorded — 2026-11-30
 
-1. Confirm the initial word-based protocol scope and the internal Python library.
-2. Confirm no implicit power-on for temperature/fan/swing and no replay of mutating commands.
-3. Confirm advanced features are conditional/deferred; reliability gates are mandatory.
-4. Validate supported HA Core, hardware profile, protocol fields and license obligations, and agree hardware test/rollback procedure.
+- Initial scope: plaintext word-based SmartAir2; independently testable internal Python asyncio library without separate packaging.
+- Reliability: one supervised persistent session per device, bounded reconnection, availability after validated state and no replay of mutating commands.
+- Off-state policy: never implicitly power on for temperature, fan or swing edits. If editing while off cannot be verified as safe, return a clear error; do not stage a command for later execution.
+- Initial feature policy: essential climate controls and IR synchronization; AUTO/SMART, DRY and FAN_ONLY only if validated. Defer optional presets, telemetry and alternate dialects.
+- Reliability and test gates remain mandatory. The provisional timing values above are engineering candidates, not hardware-validated constants.
+
+## Remaining Phase 1 gates
+
+- [#2: protocol evidence](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2): validate the supported word layout and hardware profile.
+- [#3: licensing and attribution](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/3): settle project licensing and upstream notices before implementation/reuse.
+- [#4: Home Assistant compatibility and tests](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/4): define supported Core version, test criteria and rollback procedure.
 
 [Phase 0 report](research/phase-0-it.md) contains detailed evidence. Official HA reference: [climate](https://contributors.home-assistant.io/core/entities/climate/), [config flow](https://contributors.home-assistant.io/core/integrations/config-flow/), [data fetching](https://contributors.home-assistant.io/core/integrations/fetching-data/), [diagnostics](https://contributors.home-assistant.io/core/integrations/diagnostics/). [HACS publishing requirements](https://www.hacs.xyz/docs/publish/integration/).
