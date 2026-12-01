@@ -108,3 +108,7 @@ The owner's first passive observation is recorded in [Nebula passive observation
 ### Stage C update — reported off-state edit, no PCAP analysis
 
 On 2026-12-01 the owner reports that the attempted temperature edit while off reverted to the prior 23 °C and the device remained off. Explicit ON was skipped. The temporary analysis script disappeared after a restart; the capture has not yet been read. The report corroborates the expected UI behavior from source review but cannot establish whether a packet was transmitted. Keep off-state edits fail-closed in the initial design; obtain a sanitized wire summary if available and observe explicit ON in a later intended operating window. See [observation 07](evidence/nebula-ha-off-07.md#owner-observation--off-state-temperature-edit-2026-12-01).
+
+### Stage C update — recovered off-state capture
+
+[Observation 08](evidence/nebula-ha-off-edit-08.md) resolves the prior capture uncertainty: 30 valid frames, ten 4D01 polls, no mutation TX, all returned state off and setpoint unchanged at 23 °C. The owner confirmed the attempted UI change reverted. The existing adapter skips a network edit while off; the protocol's ability to safely edit while off is still unknown. Initial fail-closed/no-staging policy is retained; no additional off-state experimentation is required for it. Dedicated ON remains pending.
