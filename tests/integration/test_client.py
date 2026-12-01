@@ -350,5 +350,65 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(len(starts), 2)
             self.assertLessEqual(len(starts), 8)
             self.assertTrue(all(b-a >= .018 for a,b in zip(starts, starts[1:])))
-            self.assertTrue(all(reader.reads == 1 for reader in readers))
+            counts = [reader.reads for reader in readers]
+            # Stop can cancel the final newly created reader before its first
+            # read. A completed fault must read exactly once, never retry.
+            self.assertTrue(all(count == 1 for count in counts[:-1]), counts)
+            self.assertIn(counts[-1], (0, 1), counts)
             self.assertFalse(client.snapshot.available)
+
+    async def test_sixty_second_virtual_backoff_for_eof_and_reset(self):
+        class FaultReader:
+            def __init__(self, fails):
+                self.reads = 0
+                self.fails = fails
+            async def read(self, _size):
+                self.reads += 1
+                if self.fails:
+                    raise ConnectionResetError("synthetic reset")
+                return b""
+        class FakeWriter:
+            def write(self, _data):
+                pass
+            async def drain(self):
+                await asyncio.sleep(0)
+            def close(self):
+                pass
+            async def wait_closed(self):
+                pass
+
+        for fails in (False, True):
+            with self.subTest(reset=fails):
+                elapsed = 0.0
+                starts = []
+                waits = []
+                readers = []
+                done = asyncio.Event()
+                client = self.client(backoff_min=1.0, backoff_max=30.0)
+                async def connect(*_args):
+                    starts.append(elapsed)
+                    reader = FaultReader(fails)
+                    readers.append(reader)
+                    return reader, FakeWriter()
+                async def virtual_wait(delay):
+                    nonlocal elapsed
+                    waits.append(delay)
+                    elapsed += delay
+                    if elapsed >= 60:
+                        # Block here so stop cannot race a newly started reader.
+                        done.set()
+                        await asyncio.Future()
+                    else:
+                        await asyncio.sleep(0)
+                with (
+                    patch("asyncio.open_connection", side_effect=connect),
+                    patch.object(client, "_wait_backoff", side_effect=virtual_wait),
+                    patch("random.uniform", return_value=1.0),
+                ):
+                    await client.start()
+                    await asyncio.wait_for(done.wait(), 1)
+                    await client.stop()
+                self.assertEqual(starts, [0, 1, 3, 7, 15, 31])
+                self.assertEqual(waits, [1, 2, 4, 8, 16, 30])
+                self.assertEqual([reader.reads for reader in readers], [1]*6)
+                self.assertFalse(client.snapshot.available)

@@ -312,8 +312,14 @@ class Client:
             if self._stopping:
                 break
             # Every attempt, including immediate refusal/EOF, has a real wait.
-            await asyncio.sleep(min(self._timing.backoff_max, delay * random.uniform(1, 1.25)))
+            await self._wait_backoff(
+                min(self._timing.backoff_max, delay * random.uniform(1, 1.25))
+            )
             delay = min(self._timing.backoff_max, delay * 2)
+
+    async def _wait_backoff(self, delay: float) -> None:
+        """Real monotonic wait between attempts; isolated for virtual-clock tests."""
+        await asyncio.sleep(delay)
 
     async def _maintain(self, session: _Session) -> None:
         loop = asyncio.get_running_loop()
