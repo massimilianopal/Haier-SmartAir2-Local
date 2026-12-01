@@ -104,3 +104,7 @@ The owner's first passive observation is recorded in [Nebula passive observation
 ### Stage C evidence update — dedicated OFF and off-state source behavior
 
 [Observation 07](evidence/nebula-ha-off-07.md) observes dedicated 4D03 with matching applied-state 02/6D01 in 389 ms followed by 06; power bit clears, mode/fan/setpoint/swing settings retained. Later polls reach 1.445 s; no timing cause or final timeout inferred. The existing pinned HA adapter changes local temperature/fan/swing fields when off but gates network apply on power; an off-state UI edit may therefore be local/temporary rather than a safe appliance write. Observe without forcing a raw group command. Explicit ON, independent mask preservation and low/sentinel temperature behavior remain open.
+
+### Stage C update — reported off-state edit, no PCAP analysis
+
+On 2026-12-01 the owner reports that the attempted temperature edit while off reverted to the prior 23 °C and the device remained off. Explicit ON was skipped. The temporary analysis script disappeared after a restart; the capture has not yet been read. The report corroborates the expected UI behavior from source review but cannot establish whether a packet was transmitted. Keep off-state edits fail-closed in the initial design; obtain a sanitized wire summary if available and observe explicit ON in a later intended operating window. See [observation 07](evidence/nebula-ha-off-07.md#owner-observation--off-state-temperature-edit-2026-12-01).
