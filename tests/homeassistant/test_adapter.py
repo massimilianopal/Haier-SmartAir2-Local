@@ -167,6 +167,7 @@ async def test_lan_confirmation_never_enables_public_ipv4(hass):
 
 
 async def test_config_probe_setup_and_duplicate(hass, simulator):
+    simulator.startup_report = True
     flow = await user_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         flow["flow_id"],
@@ -265,6 +266,7 @@ async def test_unknown_telemetry_and_smart_are_not_guessed(hass, simulator):
 
 
 async def test_availability_reconnect_diagnostics_and_unload(hass, simulator):
+    simulator.startup_report = True
     entry = await setup_entry(hass)
     eid = entity_id(hass, entry)
     client = entry.runtime_data.client
@@ -273,6 +275,7 @@ async def test_availability_reconnect_diagnostics_and_unload(hass, simulator):
     for private in (IDENTITY, DATA[CONF_HOST], TITLE):
         assert private not in encoded
     assert diag["session"]["phase"] == "ready"
+    assert diag["session"]["auxiliary_reports"] == 1
     assert diag["session"]["last_valid_age_seconds"] is not None
     assert diag["session"]["confirmed_state_age_seconds"] is not None
     simulator.silence = True

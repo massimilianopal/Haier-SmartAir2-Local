@@ -20,7 +20,7 @@ from custom_components.haier_smartair2_local.protocol.framing import (
     MAX_CHUNK,
     normalize_identity,
 )
-from tests.synthetic import IDENTITY, OTHER_IDENTITY, changed, status
+from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
 
 
 class FramingTests(unittest.TestCase):
@@ -39,7 +39,13 @@ class FramingTests(unittest.TestCase):
                     self.assertEqual(frame.sequence, seq)
 
     def test_group_and_other_commands_are_unavailable(self):
-        for command in (Command.GROUP_SET, Command.STATUS, 0x6001, 0x4D01):
+        for command in (
+            Command.GROUP_SET,
+            Command.STATUS,
+            Command.AUXILIARY_REPORT,
+            0x6001,
+            0x4D01,
+        ):
             with self.subTest(command=command), self.assertRaises(UnsupportedCommand):
                 encode_request(IDENTITY, 42, command)
         data = changed(encode_request(IDENTITY, 1, Command.OFF), 91, 0x5F, repair_checksum=True)
@@ -83,6 +89,61 @@ class FramingTests(unittest.TestCase):
         decoder = StreamDecoder(IDENTITY)
         self.assertEqual(len(decoder.feed(data * 16)), 32)
         self.assertEqual(decoder.buffered_bytes, 0)
+
+    def test_startup_report_and_status_every_tcp_split(self):
+        report = auxiliary_report()
+        self.assertEqual(len(report), 99)
+        self.assertEqual(report[-1], 0x7D)  # synthetic reserved bytes are zero
+        data = report + status(seq=0, kind=6) + status(seq=1) + status(seq=0, kind=6)
+        for split in range(len(data) + 1):
+            with self.subTest(split=split):
+                decoder = StreamDecoder(IDENTITY)
+                frames = decoder.feed(data[:split]) + decoder.feed(data[split:])
+                self.assertEqual(
+                    [f.kind for f in frames],
+                    [
+                        FrameType.AUXILIARY_REPORT,
+                        FrameType.PUSH_STATUS,
+                        FrameType.CORRELATED_STATUS,
+                        FrameType.PUSH_STATUS,
+                    ],
+                )
+                self.assertEqual([f.sequence for f in frames], [0, 0, 1, 0])
+                self.assertEqual(decoder.buffered_bytes, 0)
+                self.assertEqual(frames[0].command, Command.AUXILIARY_REPORT)
+        frame = decode_frame(auxiliary_report(payload=b"\x01" * 6), IDENTITY, Direction.RESPONSE)
+        with self.assertRaises(ProtocolError):
+            decode_state(frame)
+
+    def test_auxiliary_report_remains_strict(self):
+        report = auxiliary_report()
+        invalid = (
+            auxiliary_report(identity=OTHER_IDENTITY),
+            auxiliary_report(seq=1),
+            changed(report, 89, 6, repair_checksum=True),
+            changed(report, 90, 0x6D, repair_checksum=True),
+            changed(report, 82, 15, repair_checksum=True),
+            changed(report, 83, 1, repair_checksum=True),
+            changed(report, 98, 0),
+            changed(report, 79, 18),
+            changed(report, 72, 1),
+            changed(report, 76, 1),
+            changed(
+                changed(changed(status(seq=0), 89, 4), 90, 0x0F),
+                91,
+                0x5A,
+                repair_checksum=True,
+            ),
+        )
+        for bad in invalid:
+            with self.subTest(data=bad.hex()):
+                decoder = StreamDecoder(IDENTITY)
+                with self.assertRaises(ProtocolError):
+                    decoder.feed(bad + status())
+                with self.assertRaises(ProtocolError):
+                    decoder.feed(status())
+        with self.assertRaises(ProtocolError):
+            decode_frame(changed(report, 3, 0x14), IDENTITY, Direction.REQUEST)
 
     def test_bad_frame_matrix(self):
         original = status()

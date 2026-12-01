@@ -174,6 +174,40 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(events), count)
         unsubscribe()
 
+    async def test_startup_report_allows_readonly_synchronization(self):
+        self.sim.startup_report = True
+        self.sim.fragment = True
+        client = await self.ready(heartbeat=2, stale_after=3)
+        self.assertTrue(client.snapshot.available)
+        self.assertEqual(client.snapshot.state.target_temperature, 23)
+        self.assertEqual(self.sim.connections, 1)
+        self.assertEqual(self.sim.requests, [(Command.QUERY, 0)])
+        self.assertEqual(client.diagnostics()["auxiliary_reports"], 1)
+        self.assertEqual(client.diagnostics()["protocol_errors"], 0)
+        # The report follows the fragmented initial reply/push on the same TCP stream.
+        await self.sim.report()
+        await until(lambda: client.diagnostics()["auxiliary_reports"] == 2)
+        before = client.snapshot
+        freshness = client._session.last_valid
+        await self.sim.report()
+        await until(lambda: client.diagnostics()["auxiliary_reports"] == 3)
+        self.assertEqual(client.snapshot, before)
+        self.assertEqual(client._session.last_valid, freshness)
+
+    async def test_auxiliary_report_cannot_synchronize_or_answer_query(self):
+        self.sim.startup_report = True
+        self.sim.report_only = True
+        client = self.client(response_timeout=0.1, backoff_min=0.05, backoff_max=0.1)
+        await client.start()
+        await until(lambda: client.diagnostics()["auxiliary_reports"] >= 2)
+        self.assertFalse(client.snapshot.available)
+        await until(lambda: client.diagnostics()["timeouts"] >= 1)
+        self.assertFalse(client.snapshot.available)
+        self.assertEqual(client.diagnostics()["protocol_errors"], 0)
+        self.sim.report_only = False
+        await client.wait_ready(1.0)
+        self.assertTrue(client.snapshot.available)
+
     async def test_power_candidates_restricted_to_loopback(self):
         # Constructor rejects a non-loopback synthetic address; never connects.
         with self.assertRaises(UnsupportedCommand):

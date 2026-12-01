@@ -43,6 +43,20 @@ def status(
     return bytes(outer + inner)
 
 
+def auxiliary_report(*, identity=IDENTITY, seq=0, payload=bytes(6)):
+    """Synthetic 19-byte report matching the observed startup class."""
+    assert len(payload) == 6
+    inner = bytearray.fromhex("ffff10000000000000040f5a")
+    inner.extend(payload)
+    inner.append(sum(inner[2:]) & 255)
+    outer = bytearray(80)
+    outer[:4] = bytes.fromhex("00002715")
+    outer[40:52] = identity.encode("ascii")
+    outer[75] = seq
+    outer[79] = len(inner)
+    return bytes(outer + inner)
+
+
 def changed(frame, offset, value, *, repair_checksum=False):
     """Mutate a synthetic fixture; optionally recompute inner checksum."""
     data = bytearray(frame)

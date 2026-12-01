@@ -12,6 +12,7 @@ class Direction(IntEnum):
 class FrameType(IntEnum):
     REQUEST = 0x01
     CORRELATED_STATUS = 0x02
+    AUXILIARY_REPORT = 0x04
     PUSH_STATUS = 0x06
 
 
@@ -21,6 +22,7 @@ class Command(IntEnum):
     OFF = 0x4D03
     GROUP_SET = 0x4D5F
     STATUS = 0x6D01
+    AUXILIARY_REPORT = 0x0F5A
 
 
 class Mode(IntEnum):

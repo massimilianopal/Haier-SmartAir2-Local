@@ -140,6 +140,7 @@ class Client:
         self._timeout_count = 0
         self._transport_error_count = 0
         self._protocol_error_count = 0
+        self._auxiliary_report_count = 0
 
     def diagnostics(self) -> dict[str, str | int | float | bool | None]:
         """Allowlisted session metadata only, safe even without a loaded device."""
@@ -153,6 +154,7 @@ class Client:
             "timeouts": self._timeout_count,
             "transport_errors": self._transport_error_count,
             "protocol_errors": self._protocol_error_count,
+            "auxiliary_reports": self._auxiliary_report_count,
             "callback_errors": self.callback_errors,
             "last_failure": self._last_failure,
             "last_valid_age_seconds": (
@@ -306,6 +308,11 @@ class Client:
                 for frame in session.decoder.feed(chunk):
                     if session.closed.is_set() or self._session is not session:
                         return
+                    if frame.kind is FrameType.AUXILIARY_REPORT:
+                        # Validated, but not climate telemetry or a query response.
+                        # Do not refresh state, freshness, or the pending transaction.
+                        self._auxiliary_report_count += 1
+                        continue
                     pending = session.pending
                     if frame.kind is FrameType.CORRELATED_STATUS:
                         if (

@@ -12,6 +12,7 @@ from .models import Command, Direction, Frame, FrameType
 
 ENVELOPE_SIZE = 80
 SHORT_INNER = 13
+REPORT_INNER = 19
 STATUS_INNER = 37
 MAX_CHUNK = 4096
 MAX_FRAME = ENVELOPE_SIZE + STATUS_INNER
@@ -42,7 +43,11 @@ def _validate_header(header: bytes, direction: Direction) -> int:
     if header[72:75] != bytes(3) or header[76:79] != bytes(3):
         raise ProtocolError("Unsupported sequence or length width")
     inner_length = header[79]
-    allowed = (STATUS_INNER,) if direction is Direction.RESPONSE else (SHORT_INNER, STATUS_INNER)
+    allowed = (
+        (REPORT_INNER, STATUS_INNER)
+        if direction is Direction.RESPONSE
+        else (SHORT_INNER, STATUS_INNER)
+    )
     if inner_length not in allowed:
         raise ProtocolError("Unsupported LAN payload length")
     return inner_length
@@ -81,13 +86,22 @@ def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
 
     sequence = header[75]
     if direction is Direction.RESPONSE:
-        if command is not Command.STATUS or kind not in (
-            FrameType.CORRELATED_STATUS,
-            FrameType.PUSH_STATUS,
-        ):
-            raise ProtocolError("Unsupported response class")
-        if kind is FrameType.PUSH_STATUS and sequence != 0:
-            raise ProtocolError("Unsupported push sequence")
+        if inner_length == REPORT_INNER:
+            # Observed spontaneous startup report. Its six data bytes are opaque.
+            if (
+                kind is not FrameType.AUXILIARY_REPORT
+                or command is not Command.AUXILIARY_REPORT
+                or sequence != 0
+            ):
+                raise ProtocolError("Unsupported auxiliary report")
+        else:
+            if command is not Command.STATUS or kind not in (
+                FrameType.CORRELATED_STATUS,
+                FrameType.PUSH_STATUS,
+            ):
+                raise ProtocolError("Unsupported response class")
+            if kind is FrameType.PUSH_STATUS and sequence != 0:
+                raise ProtocolError("Unsupported push sequence")
     else:
         if kind is not FrameType.REQUEST:
             raise ProtocolError("Unsupported request class")

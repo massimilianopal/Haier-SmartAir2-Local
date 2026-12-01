@@ -9,7 +9,7 @@ from custom_components.haier_smartair2_local.protocol import (
     ProtocolError,
     StreamDecoder,
 )
-from tests.synthetic import IDENTITY, changed, status
+from tests.synthetic import IDENTITY, auxiliary_report, changed, status
 
 
 class Simulator:
@@ -37,6 +37,8 @@ class Simulator:
         self.only_push = False
         self.send_unexpected = False
         self.bad_next = False
+        self.startup_report = False
+        self.report_only = False
         self.before_reply: Callable[[], None] | None = None
 
     async def start(self):
@@ -78,6 +80,8 @@ class Simulator:
     async def _handle(self, reader, writer):
         decoder = StreamDecoder(self.identity, Direction.REQUEST)
         try:
+            if self.startup_report:
+                await self._send(writer, auxiliary_report(identity=self.identity) + self.state())
             while chunk := await reader.read(4096):
                 frames = decoder.feed(chunk)
                 for frame in frames:
@@ -99,6 +103,9 @@ class Simulator:
                     if self.delay:
                         await asyncio.sleep(self.delay)
                     if self.silence:
+                        continue
+                    if self.report_only:
+                        await self._send(writer, auxiliary_report(identity=self.identity))
                         continue
                     if self.only_push:
                         await self._send(writer, self.state())
@@ -130,6 +137,10 @@ class Simulator:
     async def push(self):
         for writer in tuple(self.writers):
             await self._send(writer, self.state())
+
+    async def report(self):
+        for writer in tuple(self.writers):
+            await self._send(writer, auxiliary_report(identity=self.identity))
 
     async def disconnect(self):
         for writer in tuple(self.writers):
