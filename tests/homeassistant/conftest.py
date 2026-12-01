@@ -1,0 +1,45 @@
+"""HA fixture setup dedicated to synthetic loopback traffic."""
+
+import pytest
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_HOST, CONF_MAC
+
+from custom_components.haier_smartair2_local import const
+from custom_components.haier_smartair2_local.protocol import Client, Timing
+from tests.simulator import Simulator
+from tests.synthetic import IDENTITY
+
+TEST_DATA = {
+    CONF_HOST: "127.0.0.1",
+    CONF_MAC: IDENTITY,
+    const.CONF_PROFILE: const.REFERENCE_PROFILE,
+}
+TEST_NAME = "Synthetic climate"
+
+
+@pytest.fixture
+async def simulator(hass: HomeAssistant, monkeypatch, socket_enabled):
+    """Use a real simulator and shorter test-only connection timings."""
+    sim = Simulator()
+    port = await sim.start()
+    monkeypatch.setattr(const, "PORT", port)
+    monkeypatch.setattr(const, "PROBE_TIMEOUT", .4)
+    cfg = Timing(connect_timeout=.15, response_timeout=.15, min_gap=.005,
+                 heartbeat=.6, stale_after=1.5, backoff_min=.02, backoff_max=.05)
+    from custom_components.haier_smartair2_local import connection
+
+    def factory(endpoint):
+        checked = connection.Endpoint.from_data(endpoint.data())
+        return Client(checked.host, checked.identity, port=port, timing=cfg)
+
+    monkeypatch.setattr(connection, "build_client", factory)
+    try:
+        yield sim
+    finally:
+        for entry in hass.config_entries.async_entries(const.DOMAIN):
+            if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+                await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        await sim.stop()

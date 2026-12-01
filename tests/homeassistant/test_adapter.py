@@ -1,0 +1,313 @@
+"""Test the adapter against HA Core using the official fixture package."""
+
+import asyncio
+import json
+from unittest.mock import patch
+
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+
+from homeassistant import config_entries
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+from custom_components.haier_smartair2_local import connection, const
+from custom_components.haier_smartair2_local.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.haier_smartair2_local.protocol import Client, Command, Timing
+from tests.integration.test_client import until
+from tests.simulator import Simulator
+from tests.synthetic import IDENTITY, OTHER_IDENTITY
+
+DATA = {
+    CONF_HOST: "127.0.0.1",
+    CONF_MAC: IDENTITY,
+    const.CONF_PROFILE: const.REFERENCE_PROFILE,
+}
+TITLE = "Synthetic climate"
+
+
+def make_entry(hass: HomeAssistant, data=None, *, identity=IDENTITY):
+    entry = MockConfigEntry(
+        domain=const.DOMAIN, title=TITLE, unique_id=identity, data=data or DATA
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def setup_entry(hass: HomeAssistant):
+    entry = make_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+def entity_id(hass, entry):
+    entries = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert len(entries) == 1
+    return entries[0].entity_id
+
+
+async def user_flow(hass):
+    result = await hass.config_entries.flow.async_init(
+        const.DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    return result
+
+
+async def reconfigure(hass, entry, host):
+    result = await hass.config_entries.flow.async_init(
+        const.DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    assert result["type"] is FlowResultType.FORM
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: host}
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({CONF_HOST: "192.168.10.2"}, "hardware_validation_pending"),
+        ({CONF_HOST: "8.8.8.8"}, "invalid_host"),
+        ({CONF_HOST: "device.local"}, "invalid_host"),
+        ({CONF_MAC: "not-a-mac"}, "invalid_mac"),
+        ({CONF_MAC: "FFFFFFFFFFFF"}, "invalid_mac"),
+        ({CONF_MAC: "010000000001"}, "invalid_mac"),
+    ],
+)
+async def test_validation_never_connects(hass, changes, error):
+    flow = await user_flow(hass)
+    with patch.object(connection, "build_client") as build:
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {**DATA, **changes}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+    build.assert_not_called()
+
+
+async def test_setup_blocks_physical_entry(hass):
+    entry = make_entry(hass, {**DATA, CONF_HOST: "192.168.10.2"})
+    with patch.object(connection, "build_client") as build:
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    build.assert_not_called()
+
+
+async def test_config_probe_setup_and_duplicate(hass, simulator):
+    flow = await user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {**DATA, CONF_MAC: "02:00:00:00:00:01", CONF_NAME: TITLE},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == DATA
+    entry = result["result"]
+    await hass.async_block_till_done()
+    assert entry.unique_id == IDENTITY
+    assert entry.state is ConfigEntryState.LOADED
+    assert simulator.connections == 2  # probe closes before the normal client
+    assert len(simulator.writers) == 1
+    before = len(simulator.requests)
+    flow2 = await user_flow(hass)
+    duplicate = await hass.config_entries.flow.async_configure(flow2["flow_id"], DATA)
+    assert duplicate["type"] is FlowResultType.ABORT
+    assert duplicate["reason"] == "already_configured"
+    assert len(simulator.requests) == before
+    flow3 = await user_flow(hass)
+    same_host = await hass.config_entries.flow.async_configure(
+        flow3["flow_id"], {**DATA, CONF_MAC: OTHER_IDENTITY}
+    )
+    assert same_host["type"] is FlowResultType.ABORT
+    assert same_host["reason"] == "endpoint_configured"
+    assert len(simulator.requests) == before
+
+
+async def test_wrong_identity_probe_rejected(hass, simulator):
+    flow = await user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {**DATA, CONF_MAC: OTHER_IDENTITY}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert not hass.config_entries.async_entries(const.DOMAIN)
+    await until(lambda: not simulator.writers)
+    assert not hass.data[const.DOMAIN]
+
+
+async def test_climate_ir_updates_read_only_and_registry(hass, simulator):
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    initial = hass.states.get(eid)
+    assert initial.state == "off"
+    assert initial.attributes["current_temperature"] == 17
+    assert initial.attributes["reported_target_temperature_c"] == 23
+    assert initial.attributes["reported_vertical_oscillation"] is True
+    assert initial.attributes["reported_horizontal_oscillation"] is True
+    assert initial.attributes["read_only"] is True
+    assert initial.attributes["supported_features"] == 0
+    assert "temperature" not in initial.attributes
+    registry = er.async_get(hass).async_get(eid)
+    assert registry.unique_id == f"{IDENTITY}_climate"
+    device = dr.async_get(hass).async_get(registry.device_id)
+    assert (const.DOMAIN, IDENTITY) in device.identifiers
+
+    simulator.power = True
+    simulator.target = 25
+    simulator.swing = 2
+    await simulator.push()
+    await until(lambda: hass.states.get(eid).state == "heat")
+    state = hass.states.get(eid)
+    assert state.attributes["reported_target_temperature_c"] == 25
+    assert state.attributes["reported_vertical_oscillation"] is False
+    assert state.attributes["reported_horizontal_oscillation"] is True
+    assert state.attributes["hvac_modes"] == ["heat"]
+    assert state.attributes["reported_fan"] == "medium"
+    assert "hvac_action" not in state.attributes
+    for service, data in (
+        ("set_hvac_mode", {"hvac_mode": "heat"}),
+        ("turn_on", {}),
+        ("turn_off", {}),
+        ("set_temperature", {"temperature": 24}),
+        ("set_fan_mode", {"fan_mode": "low"}),
+        ("set_swing_mode", {"swing_mode": "vertical"}),
+        ("set_swing_horizontal_mode", {"swing_horizontal_mode": "on"}),
+    ):
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                CLIMATE_DOMAIN, service, {"entity_id": eid, **data}, blocking=True
+            )
+    assert all(command is Command.QUERY for command, _ in simulator.requests)
+
+
+async def test_unknown_telemetry_and_smart_are_not_guessed(hass, simulator):
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    simulator.power = True
+    simulator.mode = 0  # SMART semantics not established
+    simulator.ambient = 5
+    await simulator.push()
+    await until(lambda: hass.states.get(eid).state == "unknown")
+    assert hass.states.get(eid).attributes["current_temperature"] is None
+    assert hass.states.get(eid).attributes["reported_mode"] == "smart"
+
+
+async def test_availability_reconnect_diagnostics_and_unload(hass, simulator):
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    client = entry.runtime_data.client
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    encoded = json.dumps(diag)
+    for private in (IDENTITY, DATA[CONF_HOST], TITLE):
+        assert private not in encoded
+    assert diag["session"]["phase"] == "ready"
+    assert diag["session"]["last_valid_age_seconds"] is not None
+    assert diag["session"]["confirmed_state_age_seconds"] is not None
+    simulator.silence = True
+    await simulator.disconnect()
+    await until(lambda: hass.states.get(eid).state == STATE_UNAVAILABLE)
+    assert "reported_target_temperature_c" not in hass.states.get(eid).attributes
+    simulator.silence = False
+    simulator.power = True
+    await until(lambda: hass.states.get(eid).state == "heat")
+    assert client.diagnostics()["reconnections"] >= 1
+    assert client.diagnostics()["transport_errors"] >= 1
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    await until(lambda: not simulator.writers)
+    assert not hass.data[const.DOMAIN]
+    assert client.diagnostics()["phase"] == "stopped"
+    assert not client.snapshot.available
+    assert not any(
+        task.get_name() in {"smartair2-reader", "smartair2-supervisor"}
+        for task in asyncio.all_tasks() if not task.done()
+    )
+
+
+async def test_probe_lease_excludes_both_host_and_identity(hass):
+    endpoint = connection.Endpoint.from_data(DATA)
+    lease = connection.reserve(hass, endpoint)
+    try:
+        for candidate in (
+            connection.Endpoint(endpoint.host, OTHER_IDENTITY),
+            connection.Endpoint("127.0.0.2", endpoint.identity),
+        ):
+            with pytest.raises(connection.EndpointBusy):
+                connection.reserve(hass, candidate)
+    finally:
+        lease.release()
+    second = connection.reserve(hass, endpoint)
+    second.release()
+    assert not hass.data[const.DOMAIN]
+
+
+async def test_reconfigure_same_ip_no_duplicate_session(hass, simulator):
+    entry = await setup_entry(hass)
+    before = simulator.connections
+    result = await reconfigure(hass, entry, DATA[CONF_HOST])
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert simulator.connections == before
+
+
+@pytest.mark.parametrize("valid_identity", [True, False])
+async def test_reconfigure_new_ip_closes_old_and_rolls_back(
+    hass, simulator, monkeypatch, valid_identity
+):
+    entry = await setup_entry(hass)
+    old_client = entry.runtime_data.client
+    old_entity = entity_id(hass, entry)
+    other = Simulator(identity=IDENTITY if valid_identity else OTHER_IDENTITY)
+    other.target = 26
+    new_port = await other.start()
+    original_factory = connection.build_client
+    instances = []
+
+    def factory(endpoint):
+        if endpoint.host == "127.0.0.2":
+            assert old_client.diagnostics()["phase"] == "stopped"
+            instance = Client(
+                "127.0.0.1", endpoint.identity, port=new_port,
+                timing=Timing(connect_timeout=.1, response_timeout=.1, min_gap=.005,
+                              heartbeat=.6, stale_after=1.5, backoff_min=.02,
+                              backoff_max=.05)
+            )
+            instances.append(instance)
+            return instance
+        return original_factory(endpoint)
+
+    monkeypatch.setattr(connection, "build_client", factory)
+    try:
+        result = await reconfigure(hass, entry, "127.0.0.2")
+        if valid_identity:
+            assert result["type"] is FlowResultType.ABORT
+            assert result["reason"] == "reconfigure_successful"
+        else:
+            assert result["type"] is FlowResultType.FORM
+            assert result["errors"] == {"base": "cannot_connect"}
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        assert entry.unique_id == IDENTITY
+        assert entry.data[CONF_HOST] == ("127.0.0.2" if valid_identity else "127.0.0.1")
+        assert entity_id(hass, entry) == old_entity
+        assert old_client.diagnostics()["phase"] == "stopped"
+        assert instances[0].diagnostics()["phase"] == "stopped"  # probe closed
+        if valid_identity:
+            assert hass.states.get(old_entity).attributes["reported_target_temperature_c"] == 26
+        else:
+            assert hass.states.get(old_entity).attributes["reported_target_temperature_c"] == 23
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        await other.stop()

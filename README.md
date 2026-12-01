@@ -2,7 +2,7 @@
 
 Fully local Home Assistant integration for legacy Haier SmartAir2 air conditioners. No cloud, no account, no hardware modifications.
 
-**Status: pre-alpha — offline protocol/client implemented and locally tested with synthetic data; HA adapter and hardware validation pending. No installable integration or release exists yet.**
+**Status: pre-alpha — offline protocol/client and simulator-only Home Assistant adapter implemented; HA CI and physical hardware validation pending. No production installation or release.**
 
 The goal is to communicate directly with compatible original factory Wi-Fi modules over the LAN (TCP port 56800), with robust recovery from lost connections, validated protocol frames and device-confirmed state. The project is unofficial and is not affiliated with or endorsed by Haier.
 
@@ -25,7 +25,7 @@ The first target is the plaintext, word-based SmartAir2 dialect observed on the 
 | [Conservative protocol contract](docs/protocol-contract.md) | Phase 1 decoding, transaction and safety constraints |
 | [Licensing and provenance](docs/licensing.md) | Pinned license audit, independent implementation, MIT license |
 | [Hardware compatibility](docs/compatibility.md) | Evidence levels and target devices |
-| [Implementation status](docs/implementation-status.md) | Offline client and simulator verification, pending gates |
+| [Implementation status](docs/implementation-status.md) | Offline client and HA adapter verification, pending gates |
 | [Testing and rollback plan](docs/test-plan.md) | Acceptance criteria, simulator and hardware validation |
 | [Roadmap](ROADMAP.md) | Phases, gates and release boundaries |
 | [Contributing](CONTRIBUTING.md) | Development and evidence conventions |
@@ -39,3 +39,5 @@ Research draws on [bstuff/haier-ac-remote](https://github.com/bstuff/haier-ac-re
 Original project code is licensed under [MIT](LICENSE). See [research credits](THIRD_PARTY_NOTICES.md) and [licensing audit](docs/licensing.md); no upstream implementation has been copied. Repository visibility and release remain separate owner decisions.
 
 No installation instructions are provided until an experimental build has passed its test gates.
+
+The adapter is read-only and refuses all non-loopback endpoints until hardware verification is separately approved. The reference HA version is 2026.11.3 (CPython 3.14.10 in CI).

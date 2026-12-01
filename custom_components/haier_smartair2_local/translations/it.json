@@ -1,0 +1,64 @@
+{
+  "title": "Haier SmartAir2 Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aggiungi il simulatore del profilo di riferimento",
+        "description": "Versione di sviluppo: è consentito soltanto un simulatore locale su loopback. Non è ancora possibile configurare un climatizzatore fisico. Seleziona il profilo noto e inserisci indirizzo IPv4 e MAC del simulatore.",
+        "data": {
+          "host": "Indirizzo IPv4",
+          "mac": "Indirizzo MAC del modulo",
+          "profile": "Profilo del dispositivo",
+          "name": "Nome"
+        },
+        "data_description": {
+          "host": "Indirizzo IPv4 di loopback, ad esempio 127.0.0.1.",
+          "mac": "Dodici cifre esadecimali oppure sei ottetti separati.",
+          "profile": "Seleziona il profilo di riferimento supportato; il solo nome dell'app non basta."
+        }
+      },
+      "reconfigure": {
+        "title": "Modifica l'indirizzo del simulatore",
+        "description": "Identità e profilo rimangono invariati. La vecchia sessione viene chiusa prima di verificare un altro indirizzo; in caso di errore viene ripristinata la configurazione precedente.",
+        "data": {
+          "host": "Nuovo indirizzo IPv4"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Inserisci un indirizzo IPv4 privato o di loopback.",
+      "invalid_mac": "Inserisci un indirizzo MAC individuale valido.",
+      "invalid_profile": "Questo profilo non è supportato.",
+      "hardware_validation_pending": "La validazione sul dispositivo fisico non è ancora autorizzata. È consentita solo la simulazione su loopback.",
+      "cannot_connect": "Non è stata ricevuta una risposta di stato valida. Verifica indirizzo e identità.",
+      "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine."
+    },
+    "abort": {
+      "already_configured": "Questo modulo è già configurato.",
+      "endpoint_configured": "L'indirizzo è già associato a un'altra configurazione."
+    }
+  },
+  "exceptions": {
+    "read_only": {
+      "message": "Questa versione di sviluppo è in sola lettura. I comandi fisici non sono ancora abilitati."
+    },
+    "invalid_host": {
+      "message": "L'indirizzo configurato non è valido."
+    },
+    "invalid_mac": {
+      "message": "L'identità configurata non è valida."
+    },
+    "invalid_profile": {
+      "message": "Il profilo del dispositivo configurato non è supportato."
+    },
+    "hardware_validation_pending": {
+      "message": "Le connessioni fisiche sono disabilitate fino alla validazione hardware."
+    },
+    "endpoint_busy": {
+      "message": "Una sessione o una verifica è già attiva per questo dispositivo."
+    },
+    "cannot_connect": {
+      "message": "In attesa di una risposta di stato valida."
+    }
+  }
+}

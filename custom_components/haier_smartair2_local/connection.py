@@ -1,0 +1,127 @@
+"""Reference-profile endpoint validation and exclusive connection ownership."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv4Network
+from typing import Any
+
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME
+from homeassistant.core import HomeAssistant, callback
+
+from . import const
+from .protocol import Client, IdentityError, NotReady, SessionError
+from .protocol.framing import normalize_identity
+
+_LAN_NETWORKS = tuple(
+    IPv4Network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+class InvalidConfiguration(Exception):
+    """Config validation failure carrying only a translation key."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+class EndpointBusy(SessionError):
+    """Another connection owns this endpoint or identity."""
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Endpoint:
+    """Validated endpoint; never serialize it into shared diagnostics."""
+
+    host: str
+    identity: str
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
+        if data.get(const.CONF_PROFILE) != const.REFERENCE_PROFILE:
+            raise InvalidConfiguration("invalid_profile")
+        try:
+            address = IPv4Address(str(data.get(CONF_HOST, "")).strip())
+        except ValueError:
+            raise InvalidConfiguration("invalid_host") from None
+        if not address.is_loopback and not any(
+            address in network for network in _LAN_NETWORKS
+        ):
+            raise InvalidConfiguration("invalid_host")
+        if const.SIMULATOR_ONLY and not address.is_loopback:
+            raise InvalidConfiguration("hardware_validation_pending")
+        try:
+            identity = normalize_identity(data.get(CONF_MAC, ""))
+        except IdentityError:
+            raise InvalidConfiguration("invalid_mac") from None
+        if identity in {"000000000000", "FFFFFFFFFFFF"}:
+            raise InvalidConfiguration("invalid_mac")
+        # A multicast address cannot identify an individual Wi-Fi module.
+        if int(identity[:2], 16) & 1:
+            raise InvalidConfiguration("invalid_mac")
+        return cls(str(address), identity)
+
+    def data(self) -> dict[str, str]:
+        return {
+            CONF_HOST: self.host,
+            CONF_MAC: self.identity,
+            const.CONF_PROFILE: const.REFERENCE_PROFILE,
+        }
+
+
+@dataclass(slots=True, repr=False)
+class Lease:
+    """Exclusive in-process reservation for host AND normalized MAC."""
+
+    keys: tuple[tuple[str, str], tuple[str, str]]
+    registry: set[tuple[str, str]]
+    released: bool = False
+
+    @callback
+    def release(self) -> None:
+        if not self.released:
+            self.registry.difference_update(self.keys)
+            self.released = True
+
+
+@callback
+def reserve(hass: HomeAssistant, endpoint: Endpoint) -> Lease:
+    # Shared reservations only; all per-entry runtime state uses runtime_data.
+    registry: set[tuple[str, str]] = hass.data.setdefault(const.DOMAIN, set())
+    keys = (("host", endpoint.host), ("mac", endpoint.identity))
+    if any(key in registry for key in keys):
+        raise EndpointBusy("Endpoint is already in use")
+    registry.update(keys)
+    return Lease(keys, registry)
+
+
+def build_client(endpoint: Endpoint) -> Client:
+    """Central factory: no power commands and no cloud/configurable port."""
+    # Defend in depth even if a caller constructs Endpoint directly.
+    checked = Endpoint.from_data(endpoint.data())
+    return Client(checked.host, checked.identity, port=const.PORT)
+
+
+async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
+    """Require a validated status exchange; close before normal setup."""
+    lease = reserve(hass, endpoint)
+    client: Client | None = None
+    try:
+        client = build_client(endpoint)
+        await client.start()
+        snapshot = await client.wait_ready(const.PROBE_TIMEOUT)
+        if not snapshot.available or snapshot.state is None:
+            raise NotReady("No validated status")
+    finally:
+        try:
+            if client is not None:
+                await client.stop()
+        finally:
+            lease.release()
+
+
+def entry_title(data: Mapping[str, Any]) -> str:
+    """Use a user label or neutral name, never an address or MAC by default."""
+    name = str(data.get(CONF_NAME, "")).strip()
+    return name[:80] or const.DEFAULT_NAME

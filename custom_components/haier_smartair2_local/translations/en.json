@@ -1,0 +1,64 @@
+{
+  "title": "Haier SmartAir2 Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add reference-profile simulator",
+        "description": "Development build: only a local loopback simulator is allowed. No physical air conditioner can be configured yet. Select the known module profile and enter the simulator IPv4 address and MAC identity.",
+        "data": {
+          "host": "IPv4 address",
+          "mac": "Module MAC address",
+          "profile": "Device profile",
+          "name": "Name"
+        },
+        "data_description": {
+          "host": "Literal loopback IPv4 address, such as 127.0.0.1.",
+          "mac": "Twelve hexadecimal digits or six separated octets.",
+          "profile": "Select the explicitly supported reference layout; the app name alone is not sufficient."
+        }
+      },
+      "reconfigure": {
+        "title": "Change simulator address",
+        "description": "The identity and profile remain unchanged. The old session is closed before validating a different address; a failed check restores the old entry.",
+        "data": {
+          "host": "New IPv4 address"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a literal private or loopback IPv4 address.",
+      "invalid_mac": "Enter a valid individual module MAC address.",
+      "invalid_profile": "This module profile is not supported.",
+      "hardware_validation_pending": "Physical-device validation is not yet approved. Only loopback simulation is enabled.",
+      "cannot_connect": "No valid status response was received. Check the address and identity.",
+      "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes."
+    },
+    "abort": {
+      "already_configured": "This module is already configured.",
+      "endpoint_configured": "This address is already associated with another entry."
+    }
+  },
+  "exceptions": {
+    "read_only": {
+      "message": "This development build is read-only. Physical commands have not been enabled."
+    },
+    "invalid_host": {
+      "message": "The configured address is invalid."
+    },
+    "invalid_mac": {
+      "message": "The configured identity is invalid."
+    },
+    "invalid_profile": {
+      "message": "The configured device profile is unsupported."
+    },
+    "hardware_validation_pending": {
+      "message": "Physical connections are disabled until hardware validation."
+    },
+    "endpoint_busy": {
+      "message": "An active session or validation already owns this endpoint."
+    },
+    "cannot_connect": {
+      "message": "Waiting for a validated device status response."
+    }
+  }
+}

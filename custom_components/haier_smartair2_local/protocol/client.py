@@ -123,6 +123,47 @@ class Client:
         self._lifecycle_lock = asyncio.Lock()
         self.connect_attempts = 0
         self.callback_errors = 0
+        self._phase = "stopped"
+        self._last_valid_at: float | None = None
+        self._confirmed_at: float | None = None
+        self._last_failure: str | None = None
+        self._timeout_count = 0
+        self._transport_error_count = 0
+        self._protocol_error_count = 0
+
+    def diagnostics(self) -> dict[str, str | int | float | bool | None]:
+        """Allowlisted session metadata only, safe even without a loaded device."""
+        now = asyncio.get_running_loop().time()
+        return {
+            "phase": self._phase,
+            "available": self._snapshot.available,
+            "session_generation": self._generation,
+            "connect_attempts": self.connect_attempts,
+            "reconnections": max(0, self._generation - 1),
+            "timeouts": self._timeout_count,
+            "transport_errors": self._transport_error_count,
+            "protocol_errors": self._protocol_error_count,
+            "callback_errors": self.callback_errors,
+            "last_failure": self._last_failure,
+            "last_valid_age_seconds": (
+                round(max(0.0, now - self._last_valid_at), 1)
+                if self._last_valid_at is not None else None
+            ),
+            "confirmed_state_age_seconds": (
+                round(max(0.0, now - self._confirmed_at), 1)
+                if self._confirmed_at is not None else None
+            ),
+        }
+
+    def _record_failure(self, reason: str) -> None:
+        # Only internal constant reason codes, never an exception message.
+        self._last_failure = reason
+        if reason in ("connect_timeout", "response_timeout", "stale"):
+            self._timeout_count += 1
+        elif reason == "protocol":
+            self._protocol_error_count += 1
+        else:
+            self._transport_error_count += 1
 
     @property
     def snapshot(self) -> Snapshot:
@@ -154,6 +195,7 @@ class Client:
             if self._supervisor is not None and not self._supervisor.done():
                 return
             self._stopping = False
+            self._phase = "connecting"
             self._ready.clear()
             self._supervisor = asyncio.create_task(
                 self._supervise(), name="smartair2-supervisor"
@@ -176,6 +218,7 @@ class Client:
         """Idempotently close streams, settle transactions and await owned tasks."""
         async with self._lifecycle_lock:
             self._stopping = True
+            self._phase = "stopping"
             session = self._session
             if session is not None:
                 self._retire(session)
@@ -196,15 +239,17 @@ class Client:
                     if self._session is not None:
                         await self._cleanup(self._session)
                     self._supervisor = None
+                    self._phase = "stopped"
                     self._ready.set()
                     self._publish(False, self._state)
                     self._listeners.clear()
             else:
+                self._phase = "stopped"
                 self._ready.set()
                 self._publish(False, self._state)
                 self._listeners.clear()
 
-    def _retire(self, session: _Session) -> None:
+    def _retire(self, session: _Session, reason: str | None = None) -> None:
         """Synchronous failure signal; reader and supervisor never retry recv."""
         if session.closed.is_set():
             return
@@ -213,6 +258,9 @@ class Client:
             session.pending.result.set_result(None)
         session.writer.close()
         if self._session is session:
+            if reason is not None:
+                self._record_failure(reason)
+            self._phase = "stopping" if self._stopping else "disconnected"
             self._ready.clear()
             self._publish(False, self._state)
 
@@ -237,11 +285,13 @@ class Client:
 
     async def _reader(self, session: _Session) -> None:
         loop = asyncio.get_running_loop()
+        reason: str | None = None
         try:
             while not session.closed.is_set():
                 chunk = await session.reader.read(MAX_CHUNK)
                 if not chunk:
                     session.decoder.end_of_stream()
+                    reason = "eof"
                     break
                 for frame in session.decoder.feed(chunk):
                     if session.closed.is_set() or self._session is not session:
@@ -256,8 +306,10 @@ class Client:
                             continue  # unexpected/stale reply cannot change state
                     state = decode_state(frame)
                     session.last_valid = loop.time()
+                    self._last_valid_at = session.last_valid
                     session.state = state
                     if session.synchronized:
+                        self._confirmed_at = session.last_valid
                         self._state = state
                         self._publish(True, state)
                     if frame.kind is FrameType.CORRELATED_STATUS:
@@ -265,10 +317,12 @@ class Client:
                         assert pending is not None
                         pending.result.set_result(state)
                     # A push can publish state but cannot resolve a request.
-        except (OSError, ProtocolError):
-            pass
+        except OSError:
+            reason = "transport"
+        except ProtocolError:
+            reason = "protocol"
         finally:
-            self._retire(session)
+            self._retire(session, reason)
 
     async def _supervise(self) -> None:
         delay = self._timing.backoff_min
@@ -276,6 +330,7 @@ class Client:
         while not self._stopping:
             session: _Session | None = None
             try:
+                self._phase = "connecting"
                 self.connect_attempts += 1
                 async with asyncio.timeout(self._timing.connect_timeout):
                     reader, writer = await asyncio.open_connection(self._host, self._port)
@@ -285,6 +340,7 @@ class Client:
                     StreamDecoder(self._identity), loop.time(),
                 )
                 self._session = session
+                self._phase = "synchronizing"
                 session.reader_task = asyncio.create_task(
                     self._reader(session), name="smartair2-reader"
                 )
@@ -299,19 +355,35 @@ class Client:
                 ):
                     raise ProtocolError("Unrecognized reference-profile state")
                 session.synchronized = True
+                self._phase = "ready"
+                self._confirmed_at = session.last_valid
                 self._state = latest
                 self._publish(True, latest)
                 self._ready.set()
                 delay = self._timing.backoff_min
                 await self._maintain(session)
-            except (OSError, TimeoutError, ProtocolError, SessionError):
-                pass
+            except OSError:
+                if session is None:
+                    self._record_failure("connect_error")
+                else:
+                    self._retire(session, "transport")
+            except TimeoutError:
+                if session is None:
+                    self._record_failure("connect_timeout")
+                else:
+                    self._retire(session, "response_timeout")
+            except ProtocolError:
+                if session is not None:
+                    self._retire(session, "protocol")
+            except SessionError:
+                pass  # The failed request or reader already retired the session.
             finally:
                 if session is not None:
                     await self._cleanup(session)
             if self._stopping:
                 break
             # Every attempt, including immediate refusal/EOF, has a real wait.
+            self._phase = "backoff"
             await self._wait_backoff(
                 min(self._timing.backoff_max, delay * random.uniform(1, 1.25))
             )
@@ -327,7 +399,7 @@ class Client:
         while not session.closed.is_set():
             age = loop.time() - session.last_valid
             if age >= timing.stale_after:
-                self._retire(session)
+                self._retire(session, "stale")
                 return
             if age < timing.heartbeat:
                 try:
@@ -346,7 +418,7 @@ class Client:
         if session is None or not session.synchronized or session.closed.is_set():
             raise NotReady("Session is not synchronized")
         if asyncio.get_running_loop().time() - session.last_valid >= self._timing.stale_after:
-            self._retire(session)
+            self._retire(session, "stale")
             raise NotReady("Confirmed state is stale")
         return session
 
@@ -404,8 +476,10 @@ class Client:
                 except asyncio.CancelledError:
                     self._retire(session)
                     raise
-                except (TimeoutError, OSError):
-                    self._retire(session)
+                except (TimeoutError, OSError) as exc:
+                    self._retire(
+                        session, "response_timeout" if isinstance(exc, TimeoutError) else "transport"
+                    )
                     if command is Command.QUERY:
                         raise SessionError("Query did not receive a valid response") from None
                     raise UncertainResult("Power outcome unknown; command not replayed") from None

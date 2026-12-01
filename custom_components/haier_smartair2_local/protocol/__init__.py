@@ -1,5 +1,9 @@
 """Independent, simulator-testable SmartAir2 protocol implementation."""
 
+# The supervisor has no dependency on HA. Power candidates are disabled by
+# default and tested only with a synthetic loopback appliance.
+from .client import Client, Snapshot, Timing
+from .errors import Busy, CommandRejected, NotReady, SessionError, UncertainResult
 from .codec import decode_state
 from .errors import IdentityError, ProtocolError, UnsupportedCommand
 from .framing import StreamDecoder, decode_frame, encode_request
@@ -10,11 +14,6 @@ __all__ = [
     "IdentityError", "Mode", "ProtocolError", "StreamDecoder",
     "UnsupportedCommand", "decode_frame", "decode_state", "encode_request",
 ]
-
-# The supervisor has no dependency on HA. Power candidates are disabled by
-# default and tested only with a synthetic loopback appliance.
-from .client import Client, Snapshot, Timing
-from .errors import Busy, CommandRejected, NotReady, SessionError, UncertainResult
 
 __all__ += [
     "Busy", "Client", "CommandRejected", "NotReady", "SessionError",
