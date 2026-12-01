@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased — design phase
+## Unreleased — design and offline implementation
 
 - Established the project name Haier SmartAir2 Local and domain `haier_smartair2_local`.
 - Archived the Phase 0 comparative technical report.
 - Drafted the initial architecture, scope, protocol evidence, test and rollback plan, compatibility matrix and roadmap.
-- Approved the architecture and initial v0.1.0 scope (2026-11-30, issue #1): internal asyncio client, supervised reconnection, confirmed state, essential climate features and no implicit power-on or mutation replay. Protocol, license and test gates remain open.
+- Approved the architecture and initial v0.1.0 scope (2026-11-30, issue #1): internal asyncio client, supervised reconnection, confirmed state, essential climate features and no implicit power-on or mutation replay. Protocol, license and test design gates were subsequently resolved on 2026-12-01.
 
-No implementation, installable artifact or released version yet.
+- Added independent ordinary framing/word codec and supervised asyncio client; 39 offline tests pass locally (Python 3.12.16). Power candidates limited to loopback tests, no group write or HA adapter yet. MIT and Core 2026.11.3 reference confirmed; no release.
+
+No installable artifact or released version yet; hardware and HA adapter validation pending.

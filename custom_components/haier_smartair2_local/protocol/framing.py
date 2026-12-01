@@ -1,0 +1,186 @@
+"""Strict streaming framing for the ordinary flags-zero word profile.
+
+Invalid framing is fatal to the stream: discard the connection rather than
+searching arbitrary bytes for a plausible marker inside corrupted payloads.
+A new connection starts with an empty decoder. No network I/O occurs here.
+"""
+
+import re
+
+from .errors import IdentityError, ProtocolError, UnsupportedCommand
+from .models import Command, Direction, Frame, FrameType
+
+ENVELOPE_SIZE = 80
+SHORT_INNER = 13
+STATUS_INNER = 37
+MAX_CHUNK = 4096
+MAX_FRAME = ENVELOPE_SIZE + STATUS_INNER
+_MAC_COMPACT = re.compile(r"[0-9A-Fa-f]{12}\Z")
+_MAC_COLON = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
+_MAC_HYPHEN = re.compile(r"(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}\Z")
+
+
+def normalize_identity(value: str) -> str:
+    """Normalize only canonical compact or six-octet identifiers."""
+    if not isinstance(value, str) or not any(
+        p.fullmatch(value) for p in (_MAC_COMPACT, _MAC_COLON, _MAC_HYPHEN)
+    ):
+        raise IdentityError("Invalid device identity format")
+    return value.replace(":", "").replace("-", "").upper()
+
+
+def checksum(inner_without_checksum: bytes) -> int:
+    """Additive checksum for ordinary inner frames only."""
+    return sum(inner_without_checksum[2:]) & 0xFF
+
+
+def _validate_header(header: bytes, direction: Direction) -> int:
+    if len(header) != ENVELOPE_SIZE:
+        raise ProtocolError("Incomplete LAN envelope")
+    if header[:4] != direction.to_bytes(4, "big"):
+        raise ProtocolError("Unexpected LAN direction marker")
+    if header[72:75] != bytes(3) or header[76:79] != bytes(3):
+        raise ProtocolError("Unsupported sequence or length width")
+    inner_length = header[79]
+    allowed = (STATUS_INNER,) if direction is Direction.RESPONSE else (
+        SHORT_INNER, STATUS_INNER
+    )
+    if inner_length not in allowed:
+        raise ProtocolError("Unsupported LAN payload length")
+    return inner_length
+
+
+def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
+    """Validate a complete single frame, without guessing other dialects."""
+    if not isinstance(direction, Direction):
+        raise ProtocolError("Unknown direction")
+    expected = normalize_identity(identity)
+    if len(data) < ENVELOPE_SIZE:
+        raise ProtocolError("Incomplete LAN envelope")
+    header = data[:ENVELOPE_SIZE]
+    inner_length = _validate_header(header, direction)
+    if len(data) != ENVELOPE_SIZE + inner_length:
+        raise ProtocolError("Envelope length mismatch")
+
+    raw_identity = header[40:52]
+    if raw_identity != expected.encode("ascii"):
+        # Exact uppercase bytes, not a permissive wire normalization.
+        raise IdentityError("Unexpected device identity")
+
+    inner = data[ENVELOPE_SIZE:]
+    if inner[:2] != b"\xff\xff" or inner[2] + 3 != inner_length:
+        raise ProtocolError("Invalid inner prefix or length")
+    if inner[3] != 0:
+        raise ProtocolError("Unsupported inner flags")
+    if checksum(inner[:-1]) != inner[-1]:
+        raise ProtocolError("Invalid inner checksum")
+
+    try:
+        kind = FrameType(inner[9])
+        command = Command(int.from_bytes(inner[10:12], "big"))
+    except ValueError:
+        raise ProtocolError("Unsupported frame type or opcode") from None
+
+    sequence = header[75]
+    if direction is Direction.RESPONSE:
+        if command is not Command.STATUS or kind not in (
+            FrameType.CORRELATED_STATUS, FrameType.PUSH_STATUS
+        ):
+            raise ProtocolError("Unsupported response class")
+        if kind is FrameType.PUSH_STATUS and sequence != 0:
+            raise ProtocolError("Unsupported push sequence")
+    else:
+        if kind is not FrameType.REQUEST:
+            raise ProtocolError("Unsupported request class")
+        if command in (Command.QUERY, Command.ON, Command.OFF):
+            if inner_length != SHORT_INNER:
+                raise ProtocolError("Invalid short request length")
+        else:
+            # Even a structurally plausible group request is not enabled.
+            raise UnsupportedCommand("Request opcode is not enabled")
+    return Frame(direction, expected, sequence, kind, command, inner)
+
+
+def encode_request(identity: str, sequence: int, command: Command) -> bytes:
+    """Construct an ordinary query or dedicated power candidate.
+
+    This pure encoder does not authorize or send a command. No group encoder
+    is provided until the independently reviewed write mask is available.
+    """
+    if not isinstance(command, Command) or command not in (
+        Command.QUERY, Command.ON, Command.OFF
+    ):
+        raise UnsupportedCommand("Request opcode is not enabled")
+    if type(sequence) is not int or not 0 <= sequence <= 255:
+        raise ProtocolError("Sequence must be one byte")
+    canonical = normalize_identity(identity).encode("ascii")
+    inner = bytearray(SHORT_INNER)
+    inner[:2] = b"\xff\xff"
+    inner[2] = SHORT_INNER - 3
+    inner[9] = FrameType.REQUEST
+    inner[10:12] = command.to_bytes(2, "big")
+    inner[-1] = checksum(bytes(inner[:-1]))
+    envelope = bytearray(ENVELOPE_SIZE)
+    envelope[:4] = Direction.REQUEST.to_bytes(4, "big")
+    envelope[40:52] = canonical
+    envelope[75] = sequence
+    envelope[79] = len(inner)
+    return bytes(envelope + inner)
+
+
+class StreamDecoder:
+    """Bounded TCP stream decoder with permanent failure after bad input."""
+
+    def __init__(
+        self, identity: str, direction: Direction = Direction.RESPONSE
+    ) -> None:
+        self._identity = normalize_identity(identity)
+        if not isinstance(direction, Direction):
+            raise ProtocolError("Unknown direction")
+        self._direction = direction
+        self._buffer = bytearray()
+        self._failed = False
+
+    @property
+    def buffered_bytes(self) -> int:
+        return len(self._buffer)
+
+    def feed(self, chunk: bytes) -> list[Frame]:
+        """Accept at most one bounded transport read, emit complete frames.
+
+        On error, no frame from the failing batch is delivered; the caller
+        must retire this decoder/connection. Partial frames are retained.
+        """
+        if self._failed:
+            raise ProtocolError("Decoder session has failed")
+        try:
+            if len(chunk) > MAX_CHUNK:
+                raise ProtocolError("Transport read exceeds bound")
+            self._buffer.extend(chunk)
+            frames: list[Frame] = []
+            offset = 0
+            while len(self._buffer) - offset >= ENVELOPE_SIZE:
+                header = bytes(self._buffer[offset:offset + ENVELOPE_SIZE])
+                total = ENVELOPE_SIZE + _validate_header(header, self._direction)
+                if len(self._buffer) - offset < total:
+                    break
+                candidate = bytes(self._buffer[offset:offset + total])
+                frames.append(decode_frame(candidate, self._identity, self._direction))
+                offset += total
+            if offset:
+                del self._buffer[:offset]
+            if len(self._buffer) >= MAX_FRAME:
+                raise ProtocolError("Incomplete frame exceeds bound")
+            return frames
+        except ProtocolError:
+            self._failed = True
+            self._buffer.clear()
+            raise
+
+    def end_of_stream(self) -> None:
+        """Invalidate the decoder; distinguish EOF with incomplete bytes."""
+        incomplete = bool(self._buffer)
+        self._buffer.clear()
+        self._failed = True
+        if incomplete:
+            raise ProtocolError("Truncated frame at end of stream")

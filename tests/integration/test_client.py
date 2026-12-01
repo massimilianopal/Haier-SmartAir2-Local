@@ -1,0 +1,354 @@
+"""Real asyncio loopback sessions, never a connection to an appliance."""
+
+import asyncio
+import unittest
+from unittest.mock import patch
+
+from custom_components.haier_smartair2_local.protocol import (
+    Busy, Client, Command, CommandRejected, NotReady, SessionError, Timing,
+    UncertainResult, UnsupportedCommand,
+)
+from tests.simulator import Simulator
+from tests.synthetic import IDENTITY, OTHER_IDENTITY
+
+
+def timing(**overrides):
+    options = dict(
+        connect_timeout=.1, response_timeout=.12, min_gap=.001,
+        heartbeat=.25, stale_after=.55, backoff_min=.015,
+        backoff_max=.06, cleanup_timeout=.1, queue_limit=8,
+    )
+    options.update(overrides)
+    return Timing(**options)
+
+
+async def until(predicate, timeout=1.5):
+    async with asyncio.timeout(timeout):
+        while not predicate():
+            await asyncio.sleep(.002)
+
+
+class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.sim = Simulator()
+        self.port = await self.sim.start()
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for client in self.clients:
+            await client.stop()
+        await self.sim.stop()
+        await asyncio.sleep(0)
+
+    def client(self, *, power=False, **options):
+        client = Client("127.0.0.1", IDENTITY, port=self.port,
+                        allow_power_commands=power, timing=timing(**options))
+        self.clients.append(client)
+        return client
+
+    async def ready(self, *, power=False, **options):
+        client = self.client(power=power, **options)
+        await client.start()
+        await client.wait_ready(1.0)
+        return client
+
+    async def test_sync_and_ir_push_and_duplicate_suppression(self):
+        self.sim.fragment = True
+        client = self.client()
+        events = []
+        unsubscribe = client.subscribe(events.append)
+        await client.start()
+        result = await client.wait_ready()
+        self.assertTrue(result.available)
+        self.assertEqual(result.state.target_temperature, 23)
+        self.assertEqual(self.sim.requests, [(Command.QUERY, 0)])
+        self.sim.target = 24
+        self.sim.power = True
+        await self.sim.push()
+        await until(lambda: client.snapshot.state.target_temperature == 24)
+        self.assertTrue(client.snapshot.state.power)
+        count = len(events)
+        await self.sim.push()
+        await asyncio.sleep(.02)
+        self.assertEqual(len(events), count)
+        unsubscribe()
+
+    async def test_power_candidates_restricted_to_loopback(self):
+        # Constructor rejects a non-loopback synthetic address; never connects.
+        with self.assertRaises(UnsupportedCommand):
+            Client("192.0.2.1", IDENTITY, allow_power_commands=True)
+
+    async def test_default_no_power_commands(self):
+        client = await self.ready()
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_power(True)
+        self.assertEqual(self.sim.requests, [(Command.QUERY, 0)])
+
+    async def test_serialized_commands_power_and_wrap(self):
+        client = await self.ready(power=True, heartbeat=2, stale_after=3)
+        on = await client.set_power(True)
+        self.assertTrue(on.power)
+        self.assertEqual(on.airflow_word, 3)
+        # Repeated desired value is a no-op.
+        before = len(self.sim.requests)
+        await client.set_power(True)
+        self.assertEqual(len(self.sim.requests), before)
+        off, query = await asyncio.gather(client.set_power(False), client.query())
+        self.assertFalse(off.power)
+        self.assertFalse(query.power)
+        for _ in range(260):
+            await client.query()
+        seqs = [seq for _, seq in self.sim.requests]
+        self.assertEqual(seqs, [i & 255 for i in range(len(seqs))])
+        self.assertEqual([cmd for cmd, _ in self.sim.requests if cmd != Command.QUERY],
+                         [Command.ON, Command.OFF])
+        self.assertEqual(self.sim.connections, 1)
+
+    async def test_unknown_and_unexpected_reply_cannot_corrupt_state(self):
+        client = await self.ready()
+        self.sim.send_unexpected = True
+        self.sim.target = 25
+        result = await client.query()
+        self.assertEqual(result.target_temperature, 25)
+        self.assertEqual(client.snapshot.state.target_temperature, 25)
+
+    async def test_push_cannot_confirm_mutation_and_no_replay(self):
+        client = await self.ready(power=True)
+        self.sim.only_push = True
+        with self.assertRaises(UncertainResult):
+            await client.set_power(True)
+        self.assertFalse(client.snapshot.available)
+        self.sim.only_push = False
+        await until(lambda: client.snapshot.available)
+        self.assertTrue(client.snapshot.state.power)
+        self.assertEqual(sum(cmd == Command.ON for cmd, _ in self.sim.requests), 1)
+        self.assertGreaterEqual(client.snapshot.generation, 2)
+
+    async def test_eof_and_reset_reconnect_without_replay(self):
+        client = await self.ready(power=True)
+        self.sim.drop_next = True
+        with self.assertRaises(UncertainResult):
+            await client.set_power(True)
+        await until(lambda: client.snapshot.available)
+        generation = client.snapshot.generation
+        self.sim.reset_next = True
+        with self.assertRaises(SessionError):
+            await client.query()
+        await until(lambda: client.snapshot.available and client.snapshot.generation > generation)
+        self.assertEqual(sum(cmd == Command.ON for cmd, _ in self.sim.requests), 1)
+
+    async def test_corrupt_response_marks_unavailable_and_recovers(self):
+        client = await self.ready()
+        self.sim.bad_next = True
+        with self.assertRaises(SessionError):
+            await client.query()
+        self.assertFalse(client.snapshot.available)
+        await until(lambda: client.snapshot.available)
+        self.assertGreater(client.snapshot.generation, 1)
+
+    async def test_wrong_postcondition_and_unrelated_setting(self):
+        client = await self.ready(power=True)
+        self.sim.reject_power = True
+        with self.assertRaises(CommandRejected):
+            await client.set_power(True)
+        self.assertFalse(client.snapshot.state.power)
+        self.sim.reject_power = False
+        self.sim.change_swing_on_power = True
+        with self.assertRaises(CommandRejected):
+            await client.set_power(True)
+        self.assertTrue(client.snapshot.state.power)
+        self.assertEqual(client.snapshot.state.airflow_word, 1)
+
+    async def test_heartbeat_when_silent(self):
+        client = await self.ready()
+        self.assertEqual(len(self.sim.requests), 1)
+        await until(lambda: len(self.sim.requests) >= 2)
+        self.assertTrue(client.snapshot.available)
+        self.sim.silence = True
+        await until(lambda: not client.snapshot.available)
+        self.sim.silence = False
+        await until(lambda: client.snapshot.available)
+        self.assertTrue(client.snapshot.available)
+
+    async def test_queue_limit_and_stop_settles_pending(self):
+        client = await self.ready(queue_limit=1)
+        self.sim.silence = True
+        query = asyncio.create_task(client.query())
+        await until(lambda: len(self.sim.requests) >= 2)
+        with self.assertRaises(Busy):
+            await client.query()
+        await client.stop()
+        with self.assertRaises(SessionError):
+            await query
+        self.assertFalse(client.snapshot.available)
+        with self.assertRaises(NotReady):
+            await client.wait_ready(.1)
+
+    async def test_cancelled_mutation_retires_session_without_replay(self):
+        client = await self.ready(power=True)
+        self.sim.silence = True
+        job = asyncio.create_task(client.set_power(True))
+        await until(lambda: any(cmd == Command.ON for cmd, _ in self.sim.requests))
+        job.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await job
+        self.assertFalse(client.snapshot.available)
+        self.sim.silence = False
+        await until(lambda: client.snapshot.available)
+        self.assertEqual(sum(cmd == Command.ON for cmd, _ in self.sim.requests), 1)
+
+    async def test_unvalidated_retained_mode_cannot_power_on(self):
+        self.sim.mode = 1
+        client = await self.ready(power=True)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_power(True)
+        self.assertEqual(self.sim.requests, [(Command.QUERY, 0)])
+
+    async def test_refused_connection_backoff_and_twenty_lifecycles(self):
+        # Stop the simulator listener, retaining its now-refused local port.
+        await self.sim.stop()
+        client = self.client()
+        await client.start()
+        await asyncio.sleep(.16)
+        self.assertGreaterEqual(client.connect_attempts, 2)
+        self.assertLess(client.connect_attempts, 12)
+        await client.stop()
+        count = client.connect_attempts
+        await asyncio.sleep(.03)
+        self.assertEqual(client.connect_attempts, count)
+        for _ in range(20):
+            await client.start()
+            await asyncio.sleep(0)
+            await client.stop()
+        self.assertFalse(client.snapshot.available)
+        names = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
+        self.assertNotIn("smartair2-supervisor", names)
+        self.assertNotIn("smartair2-reader", names)
+
+    async def test_wrong_identity_never_ready(self):
+        self.sim.identity = OTHER_IDENTITY
+        client = self.client()
+        await client.start()
+        with self.assertRaises(NotReady):
+            await client.wait_ready(.12)
+        self.assertFalse(client.snapshot.available)
+
+    async def test_two_devices_isolated(self):
+        other = Simulator(identity=OTHER_IDENTITY)
+        port = await other.start()
+        client1 = await self.ready()
+        client2 = Client("127.0.0.1", OTHER_IDENTITY, port=port, timing=timing())
+        self.clients.append(client2)
+        try:
+            await client2.start()
+            await client2.wait_ready()
+            self.sim.target = 24
+            other.target = 26
+            await asyncio.gather(self.sim.push(), other.push())
+            await until(lambda: client1.snapshot.state.target_temperature == 24)
+            await until(lambda: client2.snapshot.state.target_temperature == 26)
+            await self.sim.disconnect()
+            await until(lambda: not client1.snapshot.available)
+            self.assertTrue(client2.snapshot.available)
+        finally:
+            await client2.stop()
+            await other.stop()
+
+    async def test_only_push_during_sync_never_ready(self):
+        self.sim.only_push = True
+        client = self.client()
+        await client.start()
+        with self.assertRaises(NotReady):
+            await client.wait_ready(.16)
+        self.assertFalse(client.snapshot.available)
+
+    async def test_late_response_cannot_replay_or_overwrite_new_session(self):
+        client = await self.ready(power=True)
+        self.sim.delay = .25
+        with self.assertRaises(UncertainResult):
+            await client.set_power(True)
+        self.assertFalse(client.snapshot.available)
+        self.sim.delay = 0
+        self.sim.target = 26
+        await until(lambda: client.snapshot.available)
+        generation = client.snapshot.generation
+        await asyncio.sleep(.2)
+        self.assertGreaterEqual(client.snapshot.generation, generation)
+        self.assertEqual(client.snapshot.state.target_temperature, 26)
+        self.assertEqual(sum(cmd == Command.ON for cmd, _ in self.sim.requests), 1)
+
+    async def test_cancelled_queued_command_sends_nothing(self):
+        client = await self.ready(power=True)
+        self.sim.delay = .04
+        query = asyncio.create_task(client.query())
+        await until(lambda: len(self.sim.requests) >= 2)
+        job = asyncio.create_task(client.set_power(True))
+        await asyncio.sleep(0)
+        job.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await job
+        await query
+        self.assertEqual([cmd for cmd, _ in self.sim.requests], [Command.QUERY]*2)
+
+    async def test_twenty_connected_start_stop_cycles(self):
+        client = self.client()
+        for _ in range(20):
+            await client.start()
+            await client.wait_ready()
+            await client.stop()
+            self.assertFalse(client.snapshot.available)
+        await until(lambda: not self.sim.writers)
+        names = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
+        self.assertNotIn("smartair2-supervisor", names)
+        self.assertNotIn("smartair2-reader", names)
+
+    async def test_callback_failure_does_not_stop_reader(self):
+        client = self.client()
+        def bad_callback(_snapshot):
+            raise RuntimeError("synthetic consumer failure")
+        remove = client.subscribe(bad_callback)
+        await client.start()
+        await client.wait_ready()
+        self.sim.target = 25
+        await self.sim.push()
+        await until(lambda: client.snapshot.state.target_temperature == 25)
+        self.assertGreaterEqual(client.callback_errors, 2)
+        remove()
+
+    async def test_injected_eof_and_reset_do_not_spin(self):
+        class FaultReader:
+            def __init__(self, fail):
+                self.reads = 0
+                self.fail = fail
+            async def read(self, _size):
+                self.reads += 1
+                if self.fail:
+                    raise ConnectionResetError("synthetic reset")
+                return b""
+        class FakeWriter:
+            def write(self, _data):
+                pass
+            async def drain(self):
+                await asyncio.sleep(0)
+            def close(self):
+                pass
+            async def wait_closed(self):
+                pass
+        for fail in (False, True):
+            readers = []
+            starts = []
+            async def connect(*_args):
+                starts.append(asyncio.get_running_loop().time())
+                reader = FaultReader(fail)
+                readers.append(reader)
+                return reader, FakeWriter()
+            client = self.client(backoff_min=.02, backoff_max=.04)
+            with patch("asyncio.open_connection", side_effect=connect):
+                await client.start()
+                await asyncio.sleep(.15)
+                await client.stop()
+            self.assertGreaterEqual(len(starts), 2)
+            self.assertLessEqual(len(starts), 8)
+            self.assertTrue(all(b-a >= .018 for a,b in zip(starts, starts[1:])))
+            self.assertTrue(all(reader.reads == 1 for reader in readers))
+            self.assertFalse(client.snapshot.available)

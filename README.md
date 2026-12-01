@@ -2,7 +2,7 @@
 
 Fully local Home Assistant integration for legacy Haier SmartAir2 air conditioners. No cloud, no account, no hardware modifications.
 
-**Status: pre-alpha — design gates accepted; offline implementation starts. No installable integration or release exists yet.**
+**Status: pre-alpha — offline protocol/client implemented and locally tested with synthetic data; HA adapter and hardware validation pending. No installable integration or release exists yet.**
 
 The goal is to communicate directly with compatible original factory Wi-Fi modules over the LAN (TCP port 56800), with robust recovery from lost connections, validated protocol frames and device-confirmed state. The project is unofficial and is not affiliated with or endorsed by Haier.
 
@@ -25,6 +25,7 @@ The first target is the plaintext, word-based SmartAir2 dialect observed on the 
 | [Conservative protocol contract](docs/protocol-contract.md) | Phase 1 decoding, transaction and safety constraints |
 | [Licensing and provenance](docs/licensing.md) | Pinned license audit, independent implementation, MIT license |
 | [Hardware compatibility](docs/compatibility.md) | Evidence levels and target devices |
+| [Implementation status](docs/implementation-status.md) | Offline client and simulator verification, pending gates |
 | [Testing and rollback plan](docs/test-plan.md) | Acceptance criteria, simulator and hardware validation |
 | [Roadmap](ROADMAP.md) | Phases, gates and release boundaries |
 | [Contributing](CONTRIBUTING.md) | Development and evidence conventions |

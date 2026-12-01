@@ -1,0 +1,29 @@
+# Phase 2 — offline protocol foundation
+
+**2026-12-01 — first implementation increment.** Independent Python code, no Home Assistant runtime imports, no third-party implementation copied. This is not an installable HACS component or a hardware-tested release.
+
+## Implemented
+
+- Ordinary 80-byte LAN envelope and 13/37-byte inner framing, strict identity, direction, length, flags, type, opcode and additive checksum checks. Bounded TCP stream decoder accepts fragmentation and coalescing; corrupt input terminates the decoder/session rather than guessing a new boundary.
+- Immutable decoded climate state, ordinary ambient guard (11–50, provisional), unknown enums/temperature represented as unknown, independent vertical/horizontal enable bits, power bit independent of dynamic flags. No byte 15 fallback or actuator-motion inference.
+- Asyncio connection supervisor, single reader and serialized bounded transaction queue, sequence rollover, current-session correlation, push-only state updates, deadline/pacing, availability checks, close/reconnect with jittered bounded backoff, no mutation replay. EOF/RST retires the stream immediately.
+- Pure query and dedicated ON/OFF candidate encoders; no group encoder or live 4D5F path. Default client is read-only. Explicit power candidate flag is restricted to literal loopback addresses for simulation and checks the retained HEAT/MEDIUM-or-LOW profile plus reported power and preserved settings. No appliance connects or power changes were performed.
+- Synthetic data and independent fixture construction; loopback TCP simulator and injected EOF/reset faults. No real identifiers, capture bytes or device addresses in tests.
+
+## Verified locally
+
+Run from the root:
+
+```bash
+PYTHONASYNCIODEBUG=1 python -W error -m unittest discover -s tests -v
+```
+
+39 unittest test methods passed in the available **Python 3.12.16** development environment, with asyncio debug and warnings as errors. Includes every split point of representative 93/117-byte frames, coalescing, bad frames, checksum, unknown flags/identity/status, all four oscillator combinations, 256+ sequential requests including wrap, unsolicited push, mismatch, late response, cancellation, queue bounds, EOF and injected reset (exactly one read on failed streams), refusal/backoff, reconnect/no replay, 20 connected and 20 refused start/stop cycles, two-device isolation and callback failure isolation.
+
+The loopback simulator generates protocol-compatible synthetic responses, not evidence that the physical appliance behaves the same way. An early test exposed interleaving of fragmented simulator emissions; fixed simulator per-connection send serialization before rerunning the full suite.
+
+## Pending
+
+- Verify GitHub Actions under reference Python **3.14.10** and independent dev Python. Full ruff/type/branch-coverage gates, deterministic 60-second fake-clock regression, comprehensive lifecycle/availability test matrix, HA adapter test dependencies and integration tests remain incomplete. No coverage percentage or HA compatibility claimed.
+- HA adapter: config flow with explicit reference-profile and identity, coordinator/availability, climate read state, diagnostics and EN/IT translations; no unsupported setters. Manifest/HACS validation follows adapter implementation. No installation until separate approved validation.
+- [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5): independently approved real hardware validation, dedicated commands, capability/range/mask proof; no normal runtime group write prior to validated safety. No raw traffic or live-device tests from the new client. No release or visibility change.
