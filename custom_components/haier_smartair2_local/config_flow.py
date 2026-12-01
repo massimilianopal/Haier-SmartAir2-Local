@@ -37,9 +37,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
             for other in self.hass.config_entries.async_entries(const.DOMAIN)
         )
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -67,9 +65,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     )
         return self.async_show_form(
             step_id="user",
-            data_schema=self.add_suggested_values_to_schema(
-                _user_schema(), user_input or {}
-            ),
+            data_schema=self.add_suggested_values_to_schema(_user_schema(), user_input or {}),
             errors=errors,
         )
 
@@ -81,9 +77,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                endpoint = Endpoint.from_data(
-                    {**entry.data, CONF_HOST: user_input[CONF_HOST]}
-                )
+                endpoint = Endpoint.from_data({**entry.data, CONF_HOST: user_input[CONF_HOST]})
                 if entry.unique_id != endpoint.identity:
                     raise InvalidConfiguration("invalid_mac")
             except InvalidConfiguration as err:
@@ -97,16 +91,15 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                 ):
                     if entry.runtime_data.client.snapshot.available:
                         return self.async_update_reload_and_abort(
-                            entry, data_updates=endpoint.data(),
+                            entry,
+                            data_updates=endpoint.data(),
                             reload_even_if_entry_is_unchanged=False,
                         )
                     errors["base"] = "cannot_connect"
                 elif entry.state.recoverable:
                     # A different IP might be the same module. Release the old
                     # session before opening a probe; restore it on failure.
-                    restore = entry.state in (
-                        ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY
-                    )
+                    restore = entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY)
                     unloaded = False
                     committed = False
                     try:

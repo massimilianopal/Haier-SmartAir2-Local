@@ -5,8 +5,18 @@ OTHER_IDENTITY = "020000000002"
 
 
 def status(
-    *, seq=42, kind=2, identity=IDENTITY, ambient=19, byte15=42,
-    mode=2, fan=1, swing=3, flags=1, extra=0, target=25,
+    *,
+    seq=42,
+    kind=2,
+    identity=IDENTITY,
+    ambient=19,
+    byte15=42,
+    mode=2,
+    fan=1,
+    swing=3,
+    flags=1,
+    extra=0,
+    target=25,
 ):
     """Build a fixture from the documented word offsets, not runtime encoder."""
     inner = bytearray(37)
@@ -14,10 +24,16 @@ def status(
     inner[9] = kind
     inner[10:12] = bytes.fromhex("6d01")
     for offset, word in (
-        (12, ambient), (14, byte15), (22, mode), (24, fan),
-        (26, swing), (28, flags), (30, extra), (34, target - 16),
+        (12, ambient),
+        (14, byte15),
+        (22, mode),
+        (24, fan),
+        (26, swing),
+        (28, flags),
+        (30, extra),
+        (34, target - 16),
     ):
-        inner[offset:offset+2] = word.to_bytes(2, "big")
+        inner[offset : offset + 2] = word.to_bytes(2, "big")
     inner[36] = sum(inner[i] for i in range(2, 36)) % 256
     outer = bytearray(80)
     outer[:4] = bytes.fromhex("00002715")

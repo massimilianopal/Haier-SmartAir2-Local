@@ -42,9 +42,7 @@ def _validate_header(header: bytes, direction: Direction) -> int:
     if header[72:75] != bytes(3) or header[76:79] != bytes(3):
         raise ProtocolError("Unsupported sequence or length width")
     inner_length = header[79]
-    allowed = (STATUS_INNER,) if direction is Direction.RESPONSE else (
-        SHORT_INNER, STATUS_INNER
-    )
+    allowed = (STATUS_INNER,) if direction is Direction.RESPONSE else (SHORT_INNER, STATUS_INNER)
     if inner_length not in allowed:
         raise ProtocolError("Unsupported LAN payload length")
     return inner_length
@@ -84,7 +82,8 @@ def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
     sequence = header[75]
     if direction is Direction.RESPONSE:
         if command is not Command.STATUS or kind not in (
-            FrameType.CORRELATED_STATUS, FrameType.PUSH_STATUS
+            FrameType.CORRELATED_STATUS,
+            FrameType.PUSH_STATUS,
         ):
             raise ProtocolError("Unsupported response class")
         if kind is FrameType.PUSH_STATUS and sequence != 0:
@@ -107,9 +106,7 @@ def encode_request(identity: str, sequence: int, command: Command) -> bytes:
     This pure encoder does not authorize or send a command. No group encoder
     is provided until the independently reviewed write mask is available.
     """
-    if not isinstance(command, Command) or command not in (
-        Command.QUERY, Command.ON, Command.OFF
-    ):
+    if not isinstance(command, Command) or command not in (Command.QUERY, Command.ON, Command.OFF):
         raise UnsupportedCommand("Request opcode is not enabled")
     if type(sequence) is not int or not 0 <= sequence <= 255:
         raise ProtocolError("Sequence must be one byte")
@@ -131,9 +128,7 @@ def encode_request(identity: str, sequence: int, command: Command) -> bytes:
 class StreamDecoder:
     """Bounded TCP stream decoder with permanent failure after bad input."""
 
-    def __init__(
-        self, identity: str, direction: Direction = Direction.RESPONSE
-    ) -> None:
+    def __init__(self, identity: str, direction: Direction = Direction.RESPONSE) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
             raise ProtocolError("Unknown direction")
@@ -160,11 +155,11 @@ class StreamDecoder:
             frames: list[Frame] = []
             offset = 0
             while len(self._buffer) - offset >= ENVELOPE_SIZE:
-                header = bytes(self._buffer[offset:offset + ENVELOPE_SIZE])
+                header = bytes(self._buffer[offset : offset + ENVELOPE_SIZE])
                 total = ENVELOPE_SIZE + _validate_header(header, self._direction)
                 if len(self._buffer) - offset < total:
                     break
-                candidate = bytes(self._buffer[offset:offset + total])
+                candidate = bytes(self._buffer[offset : offset + total])
                 frames.append(decode_frame(candidate, self._identity, self._direction))
                 offset += total
             if offset:

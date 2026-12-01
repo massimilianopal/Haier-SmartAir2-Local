@@ -47,7 +47,7 @@ jobs:
           python -m coverage report
       - name: Formatting
         if: always()
-        run: python -m ruff format --diff custom_components tests
+        run: python -m ruff format --check custom_components tests
   hassfest:
     runs-on: ubuntu-latest
     timeout-minutes: 10

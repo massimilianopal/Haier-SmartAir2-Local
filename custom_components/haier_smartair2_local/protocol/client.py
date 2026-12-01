@@ -13,8 +13,13 @@ from dataclasses import dataclass, field
 
 from .codec import decode_state
 from .errors import (
-    Busy, CommandRejected, NotReady, ProtocolError, SessionError,
-    UncertainResult, UnsupportedCommand,
+    Busy,
+    CommandRejected,
+    NotReady,
+    ProtocolError,
+    SessionError,
+    UncertainResult,
+    UnsupportedCommand,
 )
 from .framing import MAX_CHUNK, StreamDecoder, encode_request, normalize_identity
 from .models import Command, DeviceState, Fan, FrameType, Mode
@@ -34,9 +39,14 @@ class Timing:
 
     def __post_init__(self) -> None:
         for value in (
-            self.connect_timeout, self.response_timeout, self.min_gap,
-            self.heartbeat, self.stale_after, self.backoff_min,
-            self.backoff_max, self.cleanup_timeout,
+            self.connect_timeout,
+            self.response_timeout,
+            self.min_gap,
+            self.heartbeat,
+            self.stale_after,
+            self.backoff_min,
+            self.backoff_max,
+            self.cleanup_timeout,
         ):
             if not math.isfinite(value) or value <= 0:
                 raise ValueError("Timing values must be finite and positive")
@@ -147,11 +157,13 @@ class Client:
             "last_failure": self._last_failure,
             "last_valid_age_seconds": (
                 round(max(0.0, now - self._last_valid_at), 1)
-                if self._last_valid_at is not None else None
+                if self._last_valid_at is not None
+                else None
             ),
             "confirmed_state_age_seconds": (
                 round(max(0.0, now - self._confirmed_at), 1)
-                if self._confirmed_at is not None else None
+                if self._confirmed_at is not None
+                else None
             ),
         }
 
@@ -197,9 +209,7 @@ class Client:
             self._stopping = False
             self._phase = "connecting"
             self._ready.clear()
-            self._supervisor = asyncio.create_task(
-                self._supervise(), name="smartair2-supervisor"
-            )
+            self._supervisor = asyncio.create_task(self._supervise(), name="smartair2-supervisor")
 
     async def wait_ready(self, timeout: float = 10.0) -> Snapshot:
         """Wait for a synchronized session (without initiating a write)."""
@@ -336,8 +346,11 @@ class Client:
                     reader, writer = await asyncio.open_connection(self._host, self._port)
                 self._generation += 1
                 session = _Session(
-                    self._generation, reader, writer,
-                    StreamDecoder(self._identity), loop.time(),
+                    self._generation,
+                    reader,
+                    writer,
+                    StreamDecoder(self._identity),
+                    loop.time(),
                 )
                 self._session = session
                 self._phase = "synchronizing"
@@ -350,8 +363,10 @@ class Client:
                 # A newer validated push received in the same receive batch wins.
                 latest = session.state or state
                 if (
-                    state.mode is None or state.fan is None
-                    or latest.mode is None or latest.fan is None
+                    state.mode is None
+                    or state.fan is None
+                    or latest.mode is None
+                    or latest.fan is None
                 ):
                     raise ProtocolError("Unrecognized reference-profile state")
                 session.synchronized = True
@@ -362,16 +377,17 @@ class Client:
                 self._ready.set()
                 delay = self._timing.backoff_min
                 await self._maintain(session)
-            except OSError:
-                if session is None:
-                    self._record_failure("connect_error")
-                else:
-                    self._retire(session, "transport")
+            # TimeoutError is an OSError subclass; classify deadlines first.
             except TimeoutError:
                 if session is None:
                     self._record_failure("connect_timeout")
                 else:
                     self._retire(session, "response_timeout")
+            except OSError:
+                if session is None:
+                    self._record_failure("connect_error")
+                else:
+                    self._retire(session, "transport")
             except ProtocolError:
                 if session is not None:
                     self._retire(session, "protocol")
@@ -384,9 +400,7 @@ class Client:
                 break
             # Every attempt, including immediate refusal/EOF, has a real wait.
             self._phase = "backoff"
-            await self._wait_backoff(
-                min(self._timing.backoff_max, delay * random.uniform(1, 1.25))
-            )
+            await self._wait_backoff(min(self._timing.backoff_max, delay * random.uniform(1, 1.25)))
             delay = min(self._timing.backoff_max, delay * 2)
 
     async def _wait_backoff(self, delay: float) -> None:
@@ -448,12 +462,15 @@ class Client:
                         raise UnsupportedCommand("Power candidates are not enabled")
                     before = session.state
                     if (
-                        before is None or before.mode is not Mode.HEAT
+                        before is None
+                        or before.mode is not Mode.HEAT
                         or before.fan not in (Fan.MEDIUM, Fan.LOW)
                         or before.target_temperature is None
                         or before.airflow_word & ~3
                     ):
-                        raise UnsupportedCommand("Retained settings are not validated for power control")
+                        raise UnsupportedCommand(
+                            "Retained settings are not validated for power control"
+                        )
                     desired = command is Command.ON
                     if before.power == desired:
                         return before  # no redundant write
@@ -478,7 +495,8 @@ class Client:
                     raise
                 except (TimeoutError, OSError) as exc:
                     self._retire(
-                        session, "response_timeout" if isinstance(exc, TimeoutError) else "transport"
+                        session,
+                        "response_timeout" if isinstance(exc, TimeoutError) else "transport",
                     )
                     if command is Command.QUERY:
                         raise SessionError("Query did not receive a valid response") from None
@@ -487,11 +505,14 @@ class Client:
                     session.pending = None
                 if before is not None and (
                     state.power != (command is Command.ON)
-                    or state.mode != before.mode or state.fan != before.fan
+                    or state.mode != before.mode
+                    or state.fan != before.fan
                     or state.target_temperature != before.target_temperature
                     or state.airflow_word != before.airflow_word
                 ):
-                    raise CommandRejected("Reported power or retained settings do not match request")
+                    raise CommandRejected(
+                        "Reported power or retained settings do not match request"
+                    )
                 return state
         finally:
             session.waiting -= 1

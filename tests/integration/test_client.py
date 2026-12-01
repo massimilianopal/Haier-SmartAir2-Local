@@ -5,8 +5,15 @@ import unittest
 from unittest.mock import patch
 
 from custom_components.haier_smartair2_local.protocol import (
-    Busy, Client, Command, CommandRejected, NotReady, SessionError, Timing,
-    UncertainResult, UnsupportedCommand,
+    Busy,
+    Client,
+    Command,
+    CommandRejected,
+    NotReady,
+    SessionError,
+    Timing,
+    UncertainResult,
+    UnsupportedCommand,
 )
 from tests.simulator import Simulator
 from tests.synthetic import IDENTITY, OTHER_IDENTITY
@@ -14,9 +21,15 @@ from tests.synthetic import IDENTITY, OTHER_IDENTITY
 
 def timing(**overrides):
     options = dict(
-        connect_timeout=.1, response_timeout=.12, min_gap=.001,
-        heartbeat=.25, stale_after=.55, backoff_min=.015,
-        backoff_max=.06, cleanup_timeout=.1, queue_limit=8,
+        connect_timeout=0.1,
+        response_timeout=0.12,
+        min_gap=0.001,
+        heartbeat=0.25,
+        stale_after=0.55,
+        backoff_min=0.015,
+        backoff_max=0.06,
+        cleanup_timeout=0.1,
+        queue_limit=8,
     )
     options.update(overrides)
     return Timing(**options)
@@ -25,7 +38,7 @@ def timing(**overrides):
 async def until(predicate, timeout=1.5):
     async with asyncio.timeout(timeout):
         while not predicate():
-            await asyncio.sleep(.002)
+            await asyncio.sleep(0.002)
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
@@ -41,8 +54,13 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
 
     def client(self, *, power=False, **options):
-        client = Client("127.0.0.1", IDENTITY, port=self.port,
-                        allow_power_commands=power, timing=timing(**options))
+        client = Client(
+            "127.0.0.1",
+            IDENTITY,
+            port=self.port,
+            allow_power_commands=power,
+            timing=timing(**options),
+        )
         self.clients.append(client)
         return client
 
@@ -54,9 +72,12 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_invalid_timing_and_endpoints(self):
         for options in (
-            {"connect_timeout": 0}, {"heartbeat": float("nan")},
-            {"stale_after": .1}, {"backoff_max": .001},
-            {"queue_limit": True}, {"queue_limit": 0},
+            {"connect_timeout": 0},
+            {"heartbeat": float("nan")},
+            {"stale_after": 0.1},
+            {"backoff_max": 0.001},
+            {"queue_limit": True},
+            {"queue_limit": 0},
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 timing(**options)
@@ -93,9 +114,11 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.diagnostics()["available"])
 
     async def test_connect_timeout_never_leaks_endpoint(self):
-        client = self.client(connect_timeout=.02)
+        client = self.client(connect_timeout=0.02)
+
         async def blocked_connect(*args, **kwargs):
             await asyncio.Future()
+
         with patch("asyncio.open_connection", blocked_connect):
             await client.start()
             await until(lambda: client.diagnostics()["timeouts"] >= 1)
@@ -147,7 +170,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client.snapshot.state.power)
         count = len(events)
         await self.sim.push()
-        await asyncio.sleep(.02)
+        await asyncio.sleep(0.02)
         self.assertEqual(len(events), count)
         unsubscribe()
 
@@ -178,8 +201,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             await client.query()
         seqs = [seq for _, seq in self.sim.requests]
         self.assertEqual(seqs, [i & 255 for i in range(len(seqs))])
-        self.assertEqual([cmd for cmd, _ in self.sim.requests if cmd != Command.QUERY],
-                         [Command.ON, Command.OFF])
+        self.assertEqual(
+            [cmd for cmd, _ in self.sim.requests if cmd != Command.QUERY], [Command.ON, Command.OFF]
+        )
         self.assertEqual(self.sim.connections, 1)
 
     async def test_unknown_and_unexpected_reply_cannot_corrupt_state(self):
@@ -223,7 +247,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.snapshot.available)
         await until(lambda: client.snapshot.available)
         self.assertGreater(client.snapshot.generation, 1)
-        self.assertGreaterEqual(client.diagnostics()['protocol_errors'], 1)
+        self.assertGreaterEqual(client.diagnostics()["protocol_errors"], 1)
 
     async def test_wrong_postcondition_and_unrelated_setting(self):
         client = await self.ready(power=True)
@@ -248,7 +272,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.sim.silence = False
         await until(lambda: client.snapshot.available)
         self.assertTrue(client.snapshot.available)
-        self.assertGreaterEqual(client.diagnostics()['timeouts'], 1)
+        self.assertGreaterEqual(client.diagnostics()["timeouts"], 1)
 
     async def test_queue_limit_and_stop_settles_pending(self):
         client = await self.ready(queue_limit=1)
@@ -262,7 +286,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             await query
         self.assertFalse(client.snapshot.available)
         with self.assertRaises(NotReady):
-            await client.wait_ready(.1)
+            await client.wait_ready(0.1)
 
     async def test_cancelled_mutation_retires_session_without_replay(self):
         client = await self.ready(power=True)
@@ -289,12 +313,12 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.sim.stop()
         client = self.client()
         await client.start()
-        await asyncio.sleep(.16)
+        await asyncio.sleep(0.16)
         self.assertGreaterEqual(client.connect_attempts, 2)
         self.assertLess(client.connect_attempts, 12)
         await client.stop()
         count = client.connect_attempts
-        await asyncio.sleep(.03)
+        await asyncio.sleep(0.03)
         self.assertEqual(client.connect_attempts, count)
         for _ in range(20):
             await client.start()
@@ -310,7 +334,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         client = self.client()
         await client.start()
         with self.assertRaises(NotReady):
-            await client.wait_ready(.12)
+            await client.wait_ready(0.12)
         self.assertFalse(client.snapshot.available)
 
     async def test_two_devices_isolated(self):
@@ -339,12 +363,12 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         client = self.client()
         await client.start()
         with self.assertRaises(NotReady):
-            await client.wait_ready(.16)
+            await client.wait_ready(0.16)
         self.assertFalse(client.snapshot.available)
 
     async def test_late_response_cannot_replay_or_overwrite_new_session(self):
         client = await self.ready(power=True)
-        self.sim.delay = .25
+        self.sim.delay = 0.25
         with self.assertRaises(UncertainResult):
             await client.set_power(True)
         self.assertFalse(client.snapshot.available)
@@ -352,14 +376,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.sim.target = 26
         await until(lambda: client.snapshot.available)
         generation = client.snapshot.generation
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         self.assertGreaterEqual(client.snapshot.generation, generation)
         self.assertEqual(client.snapshot.state.target_temperature, 26)
         self.assertEqual(sum(cmd == Command.ON for cmd, _ in self.sim.requests), 1)
 
     async def test_cancelled_queued_command_sends_nothing(self):
         client = await self.ready(power=True)
-        self.sim.delay = .04
+        self.sim.delay = 0.04
         query = asyncio.create_task(client.query())
         await until(lambda: len(self.sim.requests) >= 2)
         job = asyncio.create_task(client.set_power(True))
@@ -368,7 +392,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await job
         await query
-        self.assertEqual([cmd for cmd, _ in self.sim.requests], [Command.QUERY]*2)
+        self.assertEqual([cmd for cmd, _ in self.sim.requests], [Command.QUERY] * 2)
 
     async def test_twenty_connected_start_stop_cycles(self):
         client = self.client()
@@ -384,8 +408,10 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_callback_failure_does_not_stop_reader(self):
         client = self.client()
+
         def bad_callback(_snapshot):
             raise RuntimeError("synthetic consumer failure")
+
         remove = client.subscribe(bad_callback)
         await client.start()
         await client.wait_ready()
@@ -400,36 +426,44 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, fail):
                 self.reads = 0
                 self.fail = fail
+
             async def read(self, _size):
                 self.reads += 1
                 if self.fail:
                     raise ConnectionResetError("synthetic reset")
                 return b""
+
         class FakeWriter:
             def write(self, _data):
                 pass
+
             async def drain(self):
                 await asyncio.sleep(0)
+
             def close(self):
                 pass
+
             async def wait_closed(self):
                 pass
+
         for fail in (False, True):
             readers = []
             starts = []
+
             async def connect(*_args):
                 starts.append(asyncio.get_running_loop().time())
                 reader = FaultReader(fail)
                 readers.append(reader)
                 return reader, FakeWriter()
-            client = self.client(backoff_min=.02, backoff_max=.04)
+
+            client = self.client(backoff_min=0.02, backoff_max=0.04)
             with patch("asyncio.open_connection", side_effect=connect):
                 await client.start()
-                await asyncio.sleep(.15)
+                await asyncio.sleep(0.15)
                 await client.stop()
             self.assertGreaterEqual(len(starts), 2)
             self.assertLessEqual(len(starts), 8)
-            self.assertTrue(all(b-a >= .018 for a,b in zip(starts, starts[1:])))
+            self.assertTrue(all(b - a >= 0.018 for a, b in zip(starts, starts[1:])))
             counts = [reader.reads for reader in readers]
             # Stop can cancel the final newly created reader before its first
             # read. A completed fault must read exactly once, never retry.
@@ -442,18 +476,23 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, fails):
                 self.reads = 0
                 self.fails = fails
+
             async def read(self, _size):
                 self.reads += 1
                 if self.fails:
                     raise ConnectionResetError("synthetic reset")
                 return b""
+
         class FakeWriter:
             def write(self, _data):
                 pass
+
             async def drain(self):
                 await asyncio.sleep(0)
+
             def close(self):
                 pass
+
             async def wait_closed(self):
                 pass
 
@@ -465,11 +504,13 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 readers = []
                 done = asyncio.Event()
                 client = self.client(backoff_min=1.0, backoff_max=30.0)
+
                 async def connect(*_args):
                     starts.append(elapsed)
                     reader = FaultReader(fails)
                     readers.append(reader)
                     return reader, FakeWriter()
+
                 async def virtual_wait(delay):
                     nonlocal elapsed
                     waits.append(delay)
@@ -480,6 +521,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.Future()
                     else:
                         await asyncio.sleep(0)
+
                 with (
                     patch("asyncio.open_connection", side_effect=connect),
                     patch.object(client, "_wait_backoff", side_effect=virtual_wait),
@@ -490,5 +532,5 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                     await client.stop()
                 self.assertEqual(starts, [0, 1, 3, 7, 15, 31])
                 self.assertEqual(waits, [1, 2, 4, 8, 16, 30])
-                self.assertEqual([reader.reads for reader in readers], [1]*6)
+                self.assertEqual([reader.reads for reader in readers], [1] * 6)
                 self.assertFalse(client.snapshot.available)

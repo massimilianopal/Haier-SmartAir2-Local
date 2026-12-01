@@ -34,9 +34,7 @@ TITLE = "Synthetic climate"
 
 
 def make_entry(hass: HomeAssistant, data=None, *, identity=IDENTITY):
-    entry = MockConfigEntry(
-        domain=const.DOMAIN, title=TITLE, unique_id=identity, data=data or DATA
-    )
+    entry = MockConfigEntry(domain=const.DOMAIN, title=TITLE, unique_id=identity, data=data or DATA)
     entry.add_to_hass(hass)
     return entry
 
@@ -69,9 +67,7 @@ async def reconfigure(hass, entry, host):
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
     )
     assert result["type"] is FlowResultType.FORM
-    return await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_HOST: host}
-    )
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HOST: host})
 
 
 @pytest.mark.parametrize(
@@ -230,7 +226,8 @@ async def test_availability_reconnect_diagnostics_and_unload(hass, simulator):
     assert not client.snapshot.available
     assert not any(
         task.get_name() in {"smartair2-reader", "smartair2-supervisor"}
-        for task in asyncio.all_tasks() if not task.done()
+        for task in asyncio.all_tasks()
+        if not task.done()
     )
 
 
@@ -278,10 +275,18 @@ async def test_reconfigure_new_ip_closes_old_and_rolls_back(
         if endpoint.host == "127.0.0.2":
             assert old_client.diagnostics()["phase"] == "stopped"
             instance = Client(
-                "127.0.0.1", endpoint.identity, port=new_port,
-                timing=Timing(connect_timeout=.1, response_timeout=.1, min_gap=.005,
-                              heartbeat=.6, stale_after=1.5, backoff_min=.02,
-                              backoff_max=.05)
+                "127.0.0.1",
+                endpoint.identity,
+                port=new_port,
+                timing=Timing(
+                    connect_timeout=0.1,
+                    response_timeout=0.1,
+                    min_gap=0.005,
+                    heartbeat=0.6,
+                    stale_after=1.5,
+                    backoff_min=0.02,
+                    backoff_max=0.05,
+                ),
             )
             instances.append(instance)
             return instance

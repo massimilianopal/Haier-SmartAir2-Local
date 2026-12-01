@@ -3,21 +3,29 @@
 import unittest
 
 from custom_components.haier_smartair2_local.protocol import (
-    Command, Direction, Fan, FrameType, IdentityError, Mode, ProtocolError,
-    StreamDecoder, UnsupportedCommand, decode_frame, decode_state,
+    Command,
+    Direction,
+    Fan,
+    FrameType,
+    IdentityError,
+    Mode,
+    ProtocolError,
+    StreamDecoder,
+    UnsupportedCommand,
+    decode_frame,
+    decode_state,
     encode_request,
 )
 from custom_components.haier_smartair2_local.protocol.framing import (
-    MAX_CHUNK, normalize_identity,
+    MAX_CHUNK,
+    normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, changed, status
 
 
 class FramingTests(unittest.TestCase):
     def test_request_checksums_and_sizes(self):
-        for command, wanted in (
-            (Command.QUERY, 0x59), (Command.ON, 0x5A), (Command.OFF, 0x5B)
-        ):
+        for command, wanted in ((Command.QUERY, 0x59), (Command.ON, 0x5A), (Command.OFF, 0x5B)):
             for seq in (0, 1, 255):
                 with self.subTest(command=command, seq=seq):
                     data = encode_request(IDENTITY, seq, command)
@@ -34,8 +42,7 @@ class FramingTests(unittest.TestCase):
         for command in (Command.GROUP_SET, Command.STATUS, 0x6001, 0x4D01):
             with self.subTest(command=command), self.assertRaises(UnsupportedCommand):
                 encode_request(IDENTITY, 42, command)
-        data = changed(encode_request(IDENTITY, 1, Command.OFF), 91, 0x5F,
-                       repair_checksum=True)
+        data = changed(encode_request(IDENTITY, 1, Command.OFF), 91, 0x5F, repair_checksum=True)
         with self.assertRaises(UnsupportedCommand):
             decode_frame(data, IDENTITY, Direction.REQUEST)
 
@@ -70,8 +77,9 @@ class FramingTests(unittest.TestCase):
         frames = []
         for byte in data:
             frames.extend(decoder.feed(bytes((byte,))))
-        self.assertEqual([f.kind for f in frames],
-                         [FrameType.CORRELATED_STATUS, FrameType.PUSH_STATUS])
+        self.assertEqual(
+            [f.kind for f in frames], [FrameType.CORRELATED_STATUS, FrameType.PUSH_STATUS]
+        )
         decoder = StreamDecoder(IDENTITY)
         self.assertEqual(len(decoder.feed(data * 16)), 32)
         self.assertEqual(decoder.buffered_bytes, 0)
@@ -93,7 +101,8 @@ class FramingTests(unittest.TestCase):
             changed(original, 90, 0x4D, repair_checksum=True),
             changed(original, 89, 6, repair_checksum=True),  # push nonzero seq
             changed(original, 116, original[116] ^ 1),
-            original[:-1], original + b"\x00",
+            original[:-1],
+            original + b"\x00",
         ]
         for number, data in enumerate(invalid):
             with self.subTest(number=number), self.assertRaises(ProtocolError):
@@ -197,8 +206,9 @@ class StateTests(unittest.TestCase):
         self.assertEqual(self.decode(seq=42), self.decode(seq=0, kind=6))
 
     def test_request_is_not_status(self):
-        frame = decode_frame(encode_request(IDENTITY, 1, Command.QUERY),
-                             IDENTITY, Direction.REQUEST)
+        frame = decode_frame(
+            encode_request(IDENTITY, 1, Command.QUERY), IDENTITY, Direction.REQUEST
+        )
         with self.assertRaises(ProtocolError):
             decode_state(frame)
 

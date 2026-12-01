@@ -37,9 +37,16 @@ async def simulator(hass: HomeAssistant, monkeypatch, socket_enabled):
     sim = Simulator()
     port = await sim.start()
     monkeypatch.setattr(const, "PORT", port)
-    monkeypatch.setattr(const, "PROBE_TIMEOUT", .4)
-    cfg = Timing(connect_timeout=.15, response_timeout=.15, min_gap=.005,
-                 heartbeat=.6, stale_after=1.5, backoff_min=.02, backoff_max=.05)
+    monkeypatch.setattr(const, "PROBE_TIMEOUT", 0.4)
+    cfg = Timing(
+        connect_timeout=0.15,
+        response_timeout=0.15,
+        min_gap=0.005,
+        heartbeat=0.6,
+        stale_after=1.5,
+        backoff_min=0.02,
+        backoff_max=0.05,
+    )
     from custom_components.haier_smartair2_local import connection
 
     def factory(endpoint):

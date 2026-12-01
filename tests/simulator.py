@@ -4,7 +4,10 @@ import asyncio
 from collections.abc import Callable
 
 from custom_components.haier_smartair2_local.protocol import (
-    Command, Direction, ProtocolError, StreamDecoder,
+    Command,
+    Direction,
+    ProtocolError,
+    StreamDecoder,
 )
 from tests.synthetic import IDENTITY, changed, status
 
@@ -50,16 +53,22 @@ class Simulator:
 
     def state(self, *, seq=0, kind=6):
         return status(
-            identity=self.identity, seq=seq, kind=kind, ambient=self.ambient,
-            mode=self.mode, fan=self.fan, swing=self.swing,
-            flags=int(self.power), target=self.target,
+            identity=self.identity,
+            seq=seq,
+            kind=kind,
+            ambient=self.ambient,
+            mode=self.mode,
+            fan=self.fan,
+            swing=self.swing,
+            flags=int(self.power),
+            target=self.target,
         )
 
     async def _send(self, writer, data):
         async with self.send_locks[writer]:
             if self.fragment:
                 for i in range(0, len(data), 7):
-                    writer.write(data[i:i+7])
+                    writer.write(data[i : i + 7])
                     await writer.drain()
                     await asyncio.sleep(0)
             else:
@@ -95,9 +104,12 @@ class Simulator:
                         await self._send(writer, self.state())
                         continue
                     if self.send_unexpected:
-                        wrong = status(identity=self.identity,
-                                       seq=(frame.sequence+1) & 255,
-                                       flags=1, target=30)
+                        wrong = status(
+                            identity=self.identity,
+                            seq=(frame.sequence + 1) & 255,
+                            flags=1,
+                            target=30,
+                        )
                         await self._send(writer, wrong)
                     reply = self.state(seq=frame.sequence, kind=2)
                     if self.bad_next:

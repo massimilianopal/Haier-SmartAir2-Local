@@ -104,9 +104,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
 
     @staticmethod
     def _reject() -> None:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN, translation_key="read_only"
-        )
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="read_only")
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         self._reject()

@@ -13,8 +13,7 @@ from .protocol import Client, IdentityError, NotReady, SessionError
 from .protocol.framing import normalize_identity
 
 _LAN_NETWORKS = tuple(
-    IPv4Network(network)
-    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
 
 
@@ -45,9 +44,7 @@ class Endpoint:
             address = IPv4Address(str(data.get(CONF_HOST, "")).strip())
         except ValueError:
             raise InvalidConfiguration("invalid_host") from None
-        if not address.is_loopback and not any(
-            address in network for network in _LAN_NETWORKS
-        ):
+        if not address.is_loopback and not any(address in network for network in _LAN_NETWORKS):
             raise InvalidConfiguration("invalid_host")
         if const.SIMULATOR_ONLY and not address.is_loopback:
             raise InvalidConfiguration("hardware_validation_pending")

@@ -26,9 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaierConfigEntry) -> Non
         if entry.unique_id != endpoint.identity:
             raise InvalidConfiguration("invalid_mac")
     except InvalidConfiguration as err:
-        raise ConfigEntryError(
-            translation_domain=DOMAIN, translation_key=err.key
-        ) from None
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key=err.key) from None
     try:
         lease = reserve(hass, endpoint)
     except EndpointBusy:
@@ -48,9 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaierConfigEntry) -> Non
         async def shutdown(_event: object) -> None:
             await active_coordinator.async_stop()
 
-        entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
-        )
+        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown))
         await hass.config_entries.async_forward_entry_setups(entry, [Platform.CLIMATE])
     except BaseException as err:
         if coordinator is not None:

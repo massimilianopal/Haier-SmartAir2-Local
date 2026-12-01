@@ -10,12 +10,29 @@ from .framing import StreamDecoder, decode_frame, encode_request
 from .models import Command, DeviceState, Direction, Fan, Frame, FrameType, Mode
 
 __all__ = [
-    "Command", "DeviceState", "Direction", "Fan", "Frame", "FrameType",
-    "IdentityError", "Mode", "ProtocolError", "StreamDecoder",
-    "UnsupportedCommand", "decode_frame", "decode_state", "encode_request",
+    "Command",
+    "DeviceState",
+    "Direction",
+    "Fan",
+    "Frame",
+    "FrameType",
+    "IdentityError",
+    "Mode",
+    "ProtocolError",
+    "StreamDecoder",
+    "UnsupportedCommand",
+    "decode_frame",
+    "decode_state",
+    "encode_request",
 ]
 
 __all__ += [
-    "Busy", "Client", "CommandRejected", "NotReady", "SessionError",
-    "Snapshot", "Timing", "UncertainResult",
+    "Busy",
+    "Client",
+    "CommandRejected",
+    "NotReady",
+    "SessionError",
+    "Snapshot",
+    "Timing",
+    "UncertainResult",
 ]

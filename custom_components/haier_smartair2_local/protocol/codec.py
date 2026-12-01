@@ -15,7 +15,7 @@ def decode_state(frame: Frame) -> DeviceState:
         raise ProtocolError("Frame is not an ordinary status")
 
     def word(offset: int) -> int:
-        return int.from_bytes(frame.inner[offset:offset + 2], "big")
+        return int.from_bytes(frame.inner[offset : offset + 2], "big")
 
     ambient = word(12)
     mode_raw = word(22)
