@@ -2,7 +2,7 @@
 
 Fully local Home Assistant integration for legacy Haier SmartAir2 air conditioners. No cloud, no account, no hardware modifications.
 
-**Status: pre-alpha — offline protocol/client and simulator-only Home Assistant adapter implemented; HA CI and physical hardware validation pending. No production installation or release.**
+**Status: pre-alpha — offline protocol/client and simulator-only Home Assistant adapter implemented and CI-verified on Home Assistant 2026.11.3; physical hardware validation pending. No production installation or release.**
 
 The goal is to communicate directly with compatible original factory Wi-Fi modules over the LAN (TCP port 56800), with robust recovery from lost connections, validated protocol frames and device-confirmed state. The project is unofficial and is not affiliated with or endorsed by Haier.
 

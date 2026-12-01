@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | 0 — research | Complete for initial scope | Comparative source audit, documented evidence and open questions |
 | 1 — design | Complete for constrained scope | Settle conservative protocol contract ([#2](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2)), attribution/license ([#3](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/3)) and HA compatibility/test plan ([#4](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/4)) |
-| 2 — implementation | In progress; offline protocol/client verified; read-only HA adapter implemented, CI pending | Independent asyncio client, word codec, HA integration, diagnostics and translations; automated tests |
-| 3 — verification | Not started | Simulator/CI pass, hardware-profile/write safety ([#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5)), hardware test with approved rollback, offline/reconnect and stability checks |
+| 2 — implementation | In progress; offline read-only implementation and reference-version CI passed; remaining validation gated | Independent asyncio client, word codec, HA integration, diagnostics and translations; automated tests |
+| 3 — verification | Simulator/CI verified; real-device window not authorized | Simulator/CI pass, hardware-profile/write safety ([#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5)), hardware test with approved rollback, offline/reconnect and stability checks |
 | 4 — distribution | Not started | Explicit release/publication approval, license/notice clearance, installable HACS artifact, documentation |
 
 The [protocol contract](docs/protocol-contract.md) separates offline implementation from permission to transmit candidate group writes; all unvalidated controls stay disabled, and no new client connects to physical hardware without separate approval.

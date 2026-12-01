@@ -1,4 +1,4 @@
-# Phase 2 — offline protocol foundation
+# Phase 2 — offline protocol and HA adapter
 
 **2026-12-01 — first implementation increment.** Independent Python code, no Home Assistant runtime imports, no third-party implementation copied. This is not an installable HACS component or a hardware-tested release.
 
@@ -30,4 +30,15 @@ The loopback simulator generates protocol-compatible synthetic responses, not ev
 
 ## Second implementation increment — Home Assistant adapter
 
-Added `custom_components/haier_smartair2_local` manifest, config/reconfigure flow, typed runtime data, push coordinator, read-only climate, diagnostics and EN/IT translations. The adapter rejects non-loopback endpoints before connecting, including direct entry setup. A host/MAC lease prevents concurrent sessions and reconfiguration releases the former session before probing a new address. All setters are disabled. The exact Core and official pytest plugin are pinned to 2026.11.3, Python 3.14.10; CI runs simulator tests, lint, type checks, independent protocol coverage and hassfest. HA adapter results pending; HACS distribution remains a later gate. No production changes or real hardware tests.
+Added `custom_components/haier_smartair2_local` manifest, config/reconfigure flow, typed runtime data, push coordinator, read-only climate, diagnostics and EN/IT translations. The adapter rejects non-loopback endpoints before connecting, including direct entry setup. A host/MAC lease prevents concurrent sessions and reconfiguration releases the former session before probing a new address. All setters are disabled. The exact Core and official pytest plugin are pinned to 2026.11.3, Python 3.14.10; CI runs simulator tests, lint, type checks, independent protocol coverage and hassfest. The reference-version adapter and protocol CI results are recorded below; HACS distribution remains a later gate. No production changes or real hardware tests.
+
+## Verified second increment
+
+- Code commit [3e454e3](https://github.com/massimilianopal/Haier-SmartAir2-Local/commit/3e454e3cde96951776142504d5216509f88fc152). Independent tests: [run 46742545610](https://github.com/massimilianopal/Haier-SmartAir2-Local/actions/runs/46742545610), 46 tests each on Python 3.12 and 3.14.10; local Python 3.12.16 also passed with warnings as errors and asyncio debug. Six added tests cover invalid timing/endpoints, diagnostic metadata and idempotence, connection deadline classification, unrecognized initial profile, stale session rejection before transmission, and malformed request/direction handling.
+- Home Assistant: [run 46742545210](https://github.com/massimilianopal/Haier-SmartAir2-Local/actions/runs/46742545210), 16 tests against HA Core/pytest-homeassistant 2026.11.3, Python 3.14.10. Tested explicit profile and physical-address gate, read-only valid/invalid identity probe, duplicate identity and address, IR-like push, unavailable/reconnect, safe reconfigure/rollback, no mutation TX, diagnostics, unload and task cleanup.
+- Coverage.py with branch measurement: total combined statement/branch metric **93%** (client 91%, framing 98%, codec 100%), above configured 90% threshold. Ruff lint and formatting and mypy (13 source files) passed; official hassfest passed (pinned action wrapper using rolling upstream image). HA tests report five upstream deprecation warnings (Home Assistant HTTP server and backoff library), not failures in our adapter. Package versions are pinned for the reference CI; transitive dependencies resolve at installation.
+- Fixed connection-timeout diagnostic classification because Python TimeoutError is a subclass of OSError. Ruff formatting was applied with AST equivalence verification before the functional fix. Verified all 28 source/test/config file blob hashes match the local files.
+
+## Remaining gates
+
+These results validate the offline/reference simulator stage, not an actual appliance or all future command paths. HACS publication validation and brand assets remain deferred until distribution approval. Hardware gate [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5) remains open: separately approve a bounded read-only test window with backed-up current installation and the old integration disabled; subsequently validate the individual write candidates and safety invariants and run resource/stability/rollback checks. The non-loopback guard and disabled setters remain in place. No normal group write path, public release, or production installation.

@@ -12,4 +12,6 @@
 
 - Implemented simulator-only HA configuration/reconfiguration, push coordinator, read-only climate, stable identity, redacted diagnostics and EN/IT translations; pinned reference-version CI.
 
-No production installation or released version; HA CI and hardware validation pending.
+- Added six independent regression tests, corrected connect-timeout classification (TimeoutError is an OSError subclass), and enforced Ruff formatting, lint, mypy and 90% branch-aware coverage. 46 independent tests on both Python versions, 16 HA adapter tests, 93% branch-aware protocol coverage, hassfest passed.
+
+No production installation or released version; physical hardware and HACS distribution validation pending.

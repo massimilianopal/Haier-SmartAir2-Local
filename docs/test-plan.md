@@ -1,6 +1,6 @@
 # Test plan and release gates
 
-**Status: Phase 2 implementation underway; standalone tests passed, HA adapter CI pending (2026-12-01).** See the [Phase 0 report](research/phase-0-it.md) for the earlier bounded listener regression reproduction and observed production incident.
+**Status: Phase 2 offline implementation and reference HA simulator CI passed (2026-12-01).** See the [Phase 0 report](research/phase-0-it.md) for the earlier bounded listener regression reproduction and observed production incident.
 
 ## Automated tests
 
@@ -27,7 +27,7 @@ Implement a standalone Python TCP simulator that understands the supported envel
 | Availability | On transport loss mark unavailable; silent connection becomes stale within configured 45 s freshness policy (subject to bounded scheduling tolerance); recover only after validated sync. No global restart required |
 | Privacy | Diagnostics/log/fixture tests using synthetic IDs ensure no private identifiers/raw frames are included; log rate limiting; no network calls outside the configured appliance address |
 
-CI design: ruff check and format, static type checker (mypy), pytest + pytest-asyncio, branch coverage of protocol/session lifecycle target **>= 90%**, with all mandatory safety cases passing independently of percentage. HA adapter tests with official version-matched `pytest-homeassistant==2026.11.3` and exact Core/Python versions; hassfest validation during adapter CI and HACS validation before distribution, no release deployment job. Pin dependency/action revisions, read-only permissions for ordinary CI and no production credentials. Test standalone library without HA and HA adapter in a separately pinned environment. No passing status is claimed before tests run.
+CI design: ruff check and format, static type checker (mypy), pytest + pytest-asyncio, branch-aware coverage (coverage.py combined statement/branch metric) of protocol/session lifecycle target **>= 90%**, with all mandatory safety cases passing independently of percentage. HA adapter tests with official version-matched `pytest-homeassistant==2026.11.3` and exact Core/Python versions; hassfest validation during adapter CI and HACS validation before distribution, no release deployment job. Pin dependency/action revisions, read-only permissions for ordinary CI and no production credentials. Test standalone library without HA and HA adapter in a separately pinned environment. No passing status is claimed before tests run.
 
 ## Home Assistant compatibility policy
 
