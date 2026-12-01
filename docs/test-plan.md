@@ -1,6 +1,6 @@
 # Test plan and release gates
 
-**Status: expanded Phase 1 acceptance specification (2026-12-01); exact installed Core/Python and owner acceptance pending.** No tests of the new integration have run yet. See the [Phase 0 report](research/phase-0-it.md) for the earlier bounded listener regression reproduction and observed production incident.
+**Status: Phase 1 design acceptance recorded (2026-12-01); implementation/testing pending.** No tests of the new integration have run yet. See the [Phase 0 report](research/phase-0-it.md) for the earlier bounded listener regression reproduction and observed production incident.
 
 ## Automated tests
 
@@ -31,11 +31,11 @@ CI design: ruff check and format, static type checker (mypy), pytest + pytest-as
 
 ## Home Assistant compatibility policy
 
-Target the owner's installed Core and its actual Python runtime as the initial minimum, not the unrelated terminal add-on Python. Record exact version before implementation; verify API availability and pin compatible CI dependencies. Add a second current stable Core test job if distinct and practical; widen advertised support only after passing version-specific tests. Use the modern native climate temperature API, typed config entry runtime data, a push coordinator without duplicate polling, stable device identity, async cleanup and explicit availability.
+Owner confirmed installed HA Core **2026.11.3** on 2026-12-01. Initial HA minimum/reference is 2026.11.3; its official [pyproject](https://github.com/home-assistant/core/blob/2026.11.3/pyproject.toml) requires Python >=3.14.2, and [.python-version](https://github.com/home-assistant/core/blob/2026.11.3/.python-version) pins 3.14.10. The [builder workflow](https://github.com/home-assistant/core/blob/2026.11.3/.github/workflows/builder.yml) states that pin matches the base image. Thus target Python 3.14.10 in CI; the local installed interpreter has not been independently queried (the user's terminal add-on is not Core). Native temperature API, runtime_data and push coordinator are present in tagged Core sources. Pin compatible adapter test dependencies when adapter exists; widen advertised support only after version-specific tests. Standalone development tests may additionally run under the available dev interpreter, explicitly labeled; this does not establish HA compatibility. Use the modern native climate temperature API, typed config entry runtime data, a push coordinator without duplicate polling, stable device identity, async cleanup and explicit availability.
 
 References checked 2026-12-01: [climate](https://contributors.home-assistant.io/core/entities/climate/), [config entries](https://contributors.home-assistant.io/core/integrations/config-entries/), [fetching data](https://contributors.home-assistant.io/core/integrations/fetching-data/), [HACS integration requirements](https://www.hacs.xyz/docs/publish/integration/). Package one integration directory with runtime files inside it, required manifest metadata and original/non-vendor brand asset; no public distribution pending separate approval.
 
-For version discovery, ask the owner for the Home Assistant Core version from `ha core info | grep -E '^version:'` and Python version from HA system information if shown. Do not infer Core's Python version from the SSH add-on's `python3 --version`; confirm it from the official Core release environment if unavailable. No configuration change required.
+No configuration change required. The user authorized continuing with offline implementation following the described plan. The exact physical validation window and consent remain separate, after CI and backup readiness (#5).
 
 ## Real hardware validation and rollback
 

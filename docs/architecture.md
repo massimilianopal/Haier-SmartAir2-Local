@@ -1,6 +1,6 @@
 # Architecture and 0.1.0 scope
 
-**Status: approved design baseline — 2026-11-30 ([#1](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/1)).** Remaining Phase 1 gates must be resolved before implementation. The 2026-12-01 [conservative protocol contract](protocol-contract.md) defines the staged read/write boundary, with independent appliance verification tracked in [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5). This approval does not authorize physical-device testing, changes to a live Home Assistant instance or public release.
+**Status: approved design baseline — 2026-11-30 ([#1](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/1)).** Phase 1 design gates accepted on 2026-12-01; offline Phase 2 implementation may begin. The 2026-12-01 [conservative protocol contract](protocol-contract.md) defines the staged read/write boundary, with independent appliance verification tracked in [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5). This approval does not authorize physical-device testing, changes to a live Home Assistant instance or public release.
 
 ## Goals and boundaries
 
@@ -72,7 +72,7 @@ Provisional timings for evaluation, not verified protocol requirements: 5 s conn
 
 ## Home Assistant adapter
 
-Use config entries with typed runtime data and stable MAC-backed identifiers, device registry and per-device coordinator. UI setup must validate an actual read-only status response; update IP with reconfigure while ensuring the same identity and preventing duplicate entries. Use current native temperature properties (`native_current_temperature`, `native_target_temperature`, `_attr_native_temperature_unit`); choose minimum supported Core after confirming target HA version.
+Use config entries with typed runtime data and stable MAC-backed identifiers, device registry and per-device coordinator. UI setup must validate an actual read-only status response; update IP with reconfigure while ensuring the same identity and preventing duplicate entries. Use current native temperature properties (`native_current_temperature`, `native_target_temperature`, `_attr_native_temperature_unit`); target Core 2026.11.3 (owner confirmed) and Python 3.14.10 in CI per pinned release; compatibility unverified until adapter tests pass.
 
 Use a push coordinator with no duplicated polling for the reference Nebula, whose unsolicited status has been observed; retain one protocol-level bounded query/freshness policy. For future profiles, classify data fetching according to verified behavior. All entity state properties are non-blocking. Explicitly set unavailable on stale/lost communication. Capability flags must depend on validated profile, not generic Haier assumptions. No compressor-action inference from HVAC mode alone.
 
@@ -86,10 +86,10 @@ Diagnostics: connection state, last valid communication, state age, reconnect/ti
 - Initial feature policy: essential climate controls and IR synchronization; AUTO/SMART, DRY and FAN_ONLY only if validated. Defer optional presets, telemetry and alternate dialects.
 - Reliability and test gates remain mandatory. The provisional timing values above are engineering candidates, not hardware-validated constants.
 
-## Remaining Phase 1 gates
+## Phase 1 gate decisions
 
-- [#2: protocol evidence](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2): validate the supported word layout and hardware profile.
-- [#3: licensing and attribution](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/3): settle project licensing and upstream notices before implementation/reuse.
-- [#4: Home Assistant compatibility and tests](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/4): define supported Core version, test criteria and rollback procedure.
+- [#2: protocol evidence](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2): conservative contract agreed; outstanding physical validation in #5.
+- [#3: licensing and attribution](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/3): MIT approved for original code; no upstream reuse.
+- [#4: Home Assistant compatibility and tests](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/4): Core 2026.11.3 and test criteria agreed; hardware window still requires separate consent in #5.
 
 [Phase 0 report](research/phase-0-it.md) contains detailed evidence. Official HA reference: [climate](https://contributors.home-assistant.io/core/entities/climate/), [config flow](https://contributors.home-assistant.io/core/integrations/config-flow/), [data fetching](https://contributors.home-assistant.io/core/integrations/fetching-data/), [diagnostics](https://contributors.home-assistant.io/core/integrations/diagnostics/). [HACS publishing requirements](https://www.hacs.xyz/docs/publish/integration/).

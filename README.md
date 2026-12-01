@@ -2,7 +2,7 @@
 
 Fully local Home Assistant integration for legacy Haier SmartAir2 air conditioners. No cloud, no account, no hardware modifications.
 
-**Status: pre-alpha — approved architecture; remaining design gates pending. No installable integration or release exists yet.**
+**Status: pre-alpha — design gates accepted; offline implementation starts. No installable integration or release exists yet.**
 
 The goal is to communicate directly with compatible original factory Wi-Fi modules over the LAN (TCP port 56800), with robust recovery from lost connections, validated protocol frames and device-confirmed state. The project is unofficial and is not affiliated with or endorsed by Haier.
 
@@ -23,7 +23,7 @@ The first target is the plaintext, word-based SmartAir2 dialect observed on the 
 | [Architecture and 0.1.0 scope](docs/architecture.md) | Approved design baseline, reliability and control semantics; validation pending |
 | [Protocol evidence](docs/protocol.md) | Known wire format and open validation questions |
 | [Conservative protocol contract](docs/protocol-contract.md) | Phase 1 decoding, transaction and safety constraints |
-| [Licensing and provenance](docs/licensing.md) | Pinned license audit, independent implementation, pending project license |
+| [Licensing and provenance](docs/licensing.md) | Pinned license audit, independent implementation, MIT license |
 | [Hardware compatibility](docs/compatibility.md) | Evidence levels and target devices |
 | [Testing and rollback plan](docs/test-plan.md) | Acceptance criteria, simulator and hardware validation |
 | [Roadmap](ROADMAP.md) | Phases, gates and release boundaries |
@@ -35,6 +35,6 @@ The first target is the plaintext, word-based SmartAir2 dialect observed on the 
 
 Research draws on [bstuff/haier-ac-remote](https://github.com/bstuff/haier-ac-remote), [ddnlv/haier-kzw-w002-local](https://github.com/ddnlv/haier-kzw-w002-local), [bwitosze/haier-smartair2-cloud-for-homeassistant](https://github.com/bwitosze/haier-smartair2-cloud-for-homeassistant) and [paveldn/HaierProtocol](https://github.com/paveldn/HaierProtocol). The research report pins relevant revisions and distinguishes evidence from proposed work.
 
-MIT is the proposed license for original project code. Licensing and third-party notices must be finalized before code reuse or public distribution; no upstream implementation has been copied into this repository. Do not treat the repository as licensed for distribution yet.
+Original project code is licensed under [MIT](LICENSE). See [research credits](THIRD_PARTY_NOTICES.md) and [licensing audit](docs/licensing.md); no upstream implementation has been copied. Repository visibility and release remain separate owner decisions.
 
 No installation instructions are provided until an experimental build has passed its test gates.

@@ -1,6 +1,6 @@
 # Licensing and provenance decision record
 
-**Status (2026-12-01): source license audit corroborated; project license pending owner confirmation.** No upstream runtime code or raw fixture has been copied into this repository. Independent implementation is the selected approach; research and protocol facts inform the design. This document is not legal advice or authorization to publish.
+**Status (2026-12-01): source license audit corroborated; original code MIT approved by owner.** No upstream runtime code or raw fixture has been copied into this repository. Independent implementation is the selected approach; research and protocol facts inform the design. This document is not legal advice or authorization to publish.
 
 | Reference | Revision / file | License evidence | Treatment |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ The first two LICENSE texts and both bstuff metadata files were re-read at the p
 
 - Write original Python based on independently documented wire facts, target-derived sanitized summaries and synthetic test data; do not translate source functions line by line or reuse captured upstream frames. Dependencies in CI must be separately recorded/pinned and their licenses checked.
 - Maintain credits in README. If a substantial portion of third-party code or documentation is ever proposed for reuse, review the exact revision and applicable license/notice and record copied paths; retain required notices before merging or distributing. Do not copy bstuff material without establishing the applicable notice/permission context. Any contact with an upstream author requires separate owner authorization.
-- Proposed license for original code: MIT, with owner-confirmed copyright holder/year. Add root LICENSE and THIRD_PARTY_NOTICES.md only after confirmation, distinguishing reference-only credits from licensed third-party material. License choice is separate from changing repository visibility, publishing a release or HACS catalog submission.
+- Owner confirmed MIT for original project code on 2026-12-01. Use the proposed attribution Massimiliano Pal (GitHub massimilianopal), 2026; [LICENSE](../LICENSE) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) distinguish project license and reference-only credits. License choice is separate from visibility, public release and HACS catalog submission.
 - Use the Haier and SmartAir2 names only to identify compatibility; clearly state unofficial project status; original project icon/branding, no vendor logo or implication of endorsement.
 - No raw captures, IPs, real MACs, serials, screenshots or tokens in git, issues or public artifacts. Review any package distribution and notices separately.
 
