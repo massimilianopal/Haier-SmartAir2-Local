@@ -4,6 +4,7 @@ asyncio_default_fixture_loop_scope = "function"
 addopts = "-p no:respx"
 pythonpath = ["."]
 testpaths = ["tests/homeassistant"]
+ha_test_config_dir = "."
 
 [tool.coverage.run]
 branch = true

@@ -52,6 +52,84 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await client.wait_ready(1.0)
         return client
 
+    async def test_invalid_timing_and_endpoints(self):
+        for options in (
+            {"connect_timeout": 0}, {"heartbeat": float("nan")},
+            {"stale_after": .1}, {"backoff_max": .001},
+            {"queue_limit": True}, {"queue_limit": 0},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                timing(**options)
+        for host, port in (("", self.port), (123, self.port), ("127.0.0.1", 0)):
+            with self.subTest(host=host, port=port), self.assertRaises(ValueError):
+                Client(host, IDENTITY, port=port)
+        with self.assertRaises(UnsupportedCommand):
+            Client("simulator.invalid", IDENTITY, allow_power_commands=True)
+
+    async def test_diagnostics_lifecycle_and_idempotence(self):
+        client = self.client()
+        initial = client.diagnostics()
+        self.assertEqual(initial["phase"], "stopped")
+        self.assertIsNone(initial["confirmed_state_age_seconds"])
+        self.assertIsNone(initial["last_valid_age_seconds"])
+        with self.assertRaises(NotReady):
+            await client.query()
+        await client.start()
+        await client.start()
+        await client.wait_ready()
+        self.assertEqual(self.sim.connections, 1)
+        diag = client.diagnostics()
+        self.assertEqual(diag["phase"], "ready")
+        self.assertGreaterEqual(diag["last_valid_age_seconds"], 0)
+        self.assertGreaterEqual(diag["confirmed_state_age_seconds"], 0)
+        self.assertNotIn(IDENTITY, repr(diag))
+        self.assertNotIn("127.0.0.1", repr(diag))
+        unsubscribe = client.subscribe(lambda snapshot: None)
+        unsubscribe()
+        unsubscribe()
+        await client.stop()
+        await client.stop()
+        self.assertEqual(client.diagnostics()["phase"], "stopped")
+        self.assertFalse(client.diagnostics()["available"])
+
+    async def test_connect_timeout_never_leaks_endpoint(self):
+        client = self.client(connect_timeout=.02)
+        async def blocked_connect(*args, **kwargs):
+            await asyncio.Future()
+        with patch("asyncio.open_connection", blocked_connect):
+            await client.start()
+            await until(lambda: client.diagnostics()["timeouts"] >= 1)
+            self.assertEqual(client.diagnostics()["last_failure"], "connect_timeout")
+            self.assertFalse(client.snapshot.available)
+            await client.stop()
+        self.assertEqual(self.sim.connections, 0)
+        self.assertEqual(client.diagnostics()["phase"], "stopped")
+
+    async def test_unknown_initial_profile_does_not_synchronize(self):
+        self.sim.mode = 255
+        client = self.client()
+        await client.start()
+        await until(lambda: client.diagnostics()["protocol_errors"] >= 1)
+        self.assertFalse(client.snapshot.available)
+        self.assertEqual(client.diagnostics()["last_failure"], "protocol")
+        self.sim.mode = 2
+        await until(lambda: client.snapshot.available)
+        self.assertGreaterEqual(client.diagnostics()["reconnections"], 1)
+
+    async def test_stale_session_blocks_query_before_tx(self):
+        client = await self.ready()
+        before = len(self.sim.requests)
+        # Simulate monotonic elapsed time without waiting 45 production seconds.
+        session = client._session
+        self.assertIsNotNone(session)
+        session.last_valid -= 60
+        with self.assertRaises(NotReady):
+            await client.query()
+        self.assertFalse(client.snapshot.available)
+        self.assertEqual(client.diagnostics()["last_failure"], "stale")
+        self.assertEqual(len(self.sim.requests), before)
+        await until(lambda: client.snapshot.available)
+
     async def test_sync_and_ir_push_and_duplicate_suppression(self):
         self.sim.fragment = True
         client = self.client()
@@ -145,6 +223,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.snapshot.available)
         await until(lambda: client.snapshot.available)
         self.assertGreater(client.snapshot.generation, 1)
+        self.assertGreaterEqual(client.diagnostics()['protocol_errors'], 1)
 
     async def test_wrong_postcondition_and_unrelated_setting(self):
         client = await self.ready(power=True)
@@ -169,6 +248,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.sim.silence = False
         await until(lambda: client.snapshot.available)
         self.assertTrue(client.snapshot.available)
+        self.assertGreaterEqual(client.diagnostics()['timeouts'], 1)
 
     async def test_queue_limit_and_stop_settles_pending(self):
         client = await self.ready(queue_limit=1)

@@ -1,5 +1,7 @@
 """HA fixture setup dedicated to synthetic loopback traffic."""
 
+from pathlib import Path
+
 import pytest
 
 from homeassistant.config_entries import ConfigEntryState
@@ -17,6 +19,16 @@ TEST_DATA = {
     const.CONF_PROFILE: const.REFERENCE_PROFILE,
 }
 TEST_NAME = "Synthetic climate"
+
+
+@pytest.fixture
+def hass_config_dir(tmp_path: Path) -> str:
+    """Load this repository's integration from an isolated configuration."""
+    (tmp_path / "custom_components").symlink_to(
+        Path(__file__).resolve().parents[2] / "custom_components",
+        target_is_directory=True,
+    )
+    return str(tmp_path)
 
 
 @pytest.fixture

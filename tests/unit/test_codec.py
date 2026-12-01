@@ -99,6 +99,24 @@ class FramingTests(unittest.TestCase):
             with self.subTest(number=number), self.assertRaises(ProtocolError):
                 decode_frame(data, IDENTITY, Direction.RESPONSE)
 
+    def test_invalid_direction_and_request_class_or_length(self):
+        with self.assertRaises(ProtocolError):
+            StreamDecoder(IDENTITY, 0x2715)
+        with self.assertRaises(ProtocolError):
+            decode_frame(status(), IDENTITY, 0x2715)
+        with self.assertRaises(ProtocolError):
+            decode_frame(status()[:79], IDENTITY, Direction.RESPONSE)
+        request = encode_request(IDENTITY, 1, Command.QUERY)
+        bad_class = changed(request, 89, 2, repair_checksum=True)
+        with self.assertRaises(ProtocolError):
+            decode_frame(bad_class, IDENTITY, Direction.REQUEST)
+        wrong_length = bytearray(status())
+        wrong_length[3] = 0x14
+        wrong_length[89:92] = bytes.fromhex("014d01")
+        wrong_length[-1] = sum(wrong_length[82:-1]) & 255
+        with self.assertRaises(ProtocolError):
+            decode_frame(bytes(wrong_length), IDENTITY, Direction.REQUEST)
+
     def test_response_reserved_byte_not_assumed_zero(self):
         data = changed(status(), 88, 0x17, repair_checksum=True)
         frame = decode_frame(data, IDENTITY, Direction.RESPONSE)
