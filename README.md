@@ -22,6 +22,8 @@ The first target is the plaintext, word-based SmartAir2 dialect observed on the 
 | [Phase 0 research report (Italian)](docs/research/phase-0-it.md) | Comparative source audit, protocol evidence and incident investigation |
 | [Architecture and 0.1.0 scope](docs/architecture.md) | Approved design baseline, reliability and control semantics; validation pending |
 | [Protocol evidence](docs/protocol.md) | Known wire format and open validation questions |
+| [Conservative protocol contract](docs/protocol-contract.md) | Phase 1 decoding, transaction and safety constraints |
+| [Licensing and provenance](docs/licensing.md) | Pinned license audit, independent implementation, pending project license |
 | [Hardware compatibility](docs/compatibility.md) | Evidence levels and target devices |
 | [Testing and rollback plan](docs/test-plan.md) | Acceptance criteria, simulator and hardware validation |
 | [Roadmap](ROADMAP.md) | Phases, gates and release boundaries |
