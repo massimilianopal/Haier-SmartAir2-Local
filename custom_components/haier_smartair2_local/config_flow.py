@@ -128,9 +128,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         await probe(self.hass, endpoint)
                         if self._host_in_use(endpoint.host, exclude=entry.entry_id):
                             return self.async_abort(reason="endpoint_configured")
-                        result = self.async_update_reload_and_abort(
-                            entry, data=endpoint.data()
-                        )
+                        result = self.async_update_reload_and_abort(entry, data=endpoint.data())
                         committed = True
                         return result
                     except InvalidConfiguration as err:
