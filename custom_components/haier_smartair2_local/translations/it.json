@@ -3,25 +3,31 @@
   "config": {
     "step": {
       "user": {
-        "title": "Aggiungi il simulatore del profilo di riferimento",
-        "description": "Versione di sviluppo: è consentito soltanto un simulatore locale su loopback. Non è ancora possibile configurare un climatizzatore fisico. Seleziona il profilo noto e inserisci indirizzo IPv4 e MAC del simulatore.",
+        "title": "Aggiungi dispositivo di collaudo in sola lettura",
+        "description": "Collaudo sperimentale in sola lettura. Esegui il backup e disabilita la vecchia integrazione Haier prima di collegarti. Sono ammessi solo il profilo di riferimento e un indirizzo IPv4 numerico; nessun comando di controllo.",
         "data": {
           "host": "Indirizzo IPv4",
           "mac": "Indirizzo MAC del modulo",
           "profile": "Profilo del dispositivo",
-          "name": "Nome"
+          "name": "Nome",
+          "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura"
         },
         "data_description": {
-          "host": "Indirizzo IPv4 di loopback, ad esempio 127.0.0.1.",
+          "host": "Indirizzo IPv4 privato numerico o di loopback.",
           "mac": "Dodici cifre esadecimali oppure sei ottetti separati.",
-          "profile": "Seleziona il profilo di riferimento supportato; il solo nome dell'app non basta."
+          "profile": "Seleziona il profilo di riferimento supportato; il solo nome dell'app non basta.",
+          "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio."
         }
       },
       "reconfigure": {
-        "title": "Modifica l'indirizzo del simulatore",
+        "title": "Modifica indirizzo di collaudo",
         "description": "Identità e profilo rimangono invariati. La vecchia sessione viene chiusa prima di verificare un altro indirizzo; in caso di errore viene ripristinata la configurazione precedente.",
         "data": {
-          "host": "Nuovo indirizzo IPv4"
+          "host": "Nuovo indirizzo IPv4",
+          "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura"
+        },
+        "data_description": {
+          "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio."
         }
       }
     },
@@ -29,9 +35,10 @@
       "invalid_host": "Inserisci un indirizzo IPv4 privato o di loopback.",
       "invalid_mac": "Inserisci un indirizzo MAC individuale valido.",
       "invalid_profile": "Questo profilo non è supportato.",
-      "hardware_validation_pending": "La validazione sul dispositivo fisico non è ancora autorizzata. È consentita solo la simulazione su loopback.",
+      "hardware_validation_pending": "È necessaria una conferma esplicita per il collaudo LAN fisico in sola lettura.",
       "cannot_connect": "Non è stata ricevuta una risposta di stato valida. Verifica indirizzo e identità.",
-      "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine."
+      "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine.",
+      "legacy_integration_active": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -52,13 +59,16 @@
       "message": "Il profilo del dispositivo configurato non è supportato."
     },
     "hardware_validation_pending": {
-      "message": "Le connessioni fisiche sono disabilitate fino alla validazione hardware."
+      "message": "È necessaria una conferma esplicita per il collaudo LAN fisico in sola lettura."
     },
     "endpoint_busy": {
       "message": "Una sessione o una verifica è già attiva per questo dispositivo."
     },
     "cannot_connect": {
       "message": "In attesa di una risposta di stato valida."
+    },
+    "legacy_integration_active": {
+      "message": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo."
     }
   }
 }

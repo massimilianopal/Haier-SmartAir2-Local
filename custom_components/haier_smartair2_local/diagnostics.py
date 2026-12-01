@@ -18,5 +18,6 @@ async def async_get_config_entry_diagnostics(
         "profile": REFERENCE_PROFILE,
         "simulator_only": SIMULATOR_ONLY,
         "read_only": True,
+        "build_stage": "hardware_readonly_trial",
         "session": runtime.client.diagnostics() if runtime is not None else {"phase": "not_loaded"},
     }

@@ -100,6 +100,72 @@ async def test_setup_blocks_physical_entry(hass):
     build.assert_not_called()
 
 
+async def test_lan_requires_confirmed_private_address_and_disabled_legacy(hass):
+    lan_data = {
+        **DATA,
+        CONF_HOST: "192.168.10.2",
+        const.CONF_LAN_CONFIRMED: True,
+    }
+    legacy = MockConfigEntry(domain=const.LEGACY_DOMAIN, title="Synthetic legacy")
+    legacy.add_to_hass(hass)
+    flow = await user_flow(hass)
+    with patch.object(connection, "build_client") as build:
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], lan_data)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "legacy_integration_active"}
+    build.assert_not_called()
+    entry = make_entry(hass, lan_data)
+    with patch.object(connection, "build_client") as build:
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    build.assert_not_called()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+
+
+async def test_lan_factory_is_query_only_when_legacy_disabled(hass):
+    legacy = MockConfigEntry(
+        domain=const.LEGACY_DOMAIN,
+        disabled_by=config_entries.ConfigEntryDisabler.USER,
+        state=ConfigEntryState.NOT_LOADED,
+    )
+    legacy.add_to_hass(hass)
+    lan_data = {
+        **DATA,
+        CONF_HOST: "192.168.10.2",
+        const.CONF_LAN_CONFIRMED: True,
+    }
+    endpoint = connection.Endpoint.from_data(lan_data)
+    assert endpoint.data() == lan_data
+    lease = connection.reserve(hass, endpoint)
+    try:
+        # The factory is checked without opening any real LAN socket.
+        with patch.object(connection, "Client") as client:
+            connection.build_client(endpoint)
+        client.assert_called_once_with(
+            "192.168.10.2", IDENTITY, port=const.PORT, allow_power_commands=False
+        )
+    finally:
+        lease.release()
+    # Direct construction cannot bypass the explicit acknowledgement.
+    with pytest.raises(connection.InvalidConfiguration):
+        connection.build_client(connection.Endpoint("192.168.10.2", IDENTITY))
+
+
+async def test_lan_confirmation_never_enables_public_ipv4(hass):
+    flow = await user_flow(hass)
+    with patch.object(connection, "build_client") as build:
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"],
+            {
+                **DATA,
+                CONF_HOST: "8.8.8.8",
+                const.CONF_LAN_CONFIRMED: True,
+            },
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_host"}
+    build.assert_not_called()
+
+
 async def test_config_probe_setup_and_duplicate(hass, simulator):
     flow = await user_flow(hass)
     result = await hass.config_entries.flow.async_configure(

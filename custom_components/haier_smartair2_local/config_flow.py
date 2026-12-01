@@ -9,7 +9,14 @@ from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME
 from homeassistant.exceptions import HomeAssistantError
 
 from . import const
-from .connection import Endpoint, EndpointBusy, InvalidConfiguration, entry_title, probe
+from .connection import (
+    Endpoint,
+    EndpointBusy,
+    InvalidConfiguration,
+    check_legacy_disabled,
+    entry_title,
+    probe,
+)
 from .protocol import SessionError
 
 
@@ -22,6 +29,7 @@ def _user_schema() -> probatio.Schema:
                 {const.REFERENCE_PROFILE: const.REFERENCE_MODEL}
             ),
             probatio.Optional(CONF_NAME, default=const.DEFAULT_NAME): str,
+            probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
         }
     )
 
@@ -42,6 +50,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         if user_input is not None:
             try:
                 endpoint = Endpoint.from_data(user_input)
+                check_legacy_disabled(self.hass, endpoint)
             except InvalidConfiguration as err:
                 errors["base"] = err.key
             else:
@@ -51,6 +60,8 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     return self.async_abort(reason="endpoint_configured")
                 try:
                     await probe(self.hass, endpoint)
+                except InvalidConfiguration as err:
+                    errors["base"] = err.key
                 except EndpointBusy:
                     errors["base"] = "endpoint_busy"
                 except SessionError:
@@ -77,7 +88,14 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                endpoint = Endpoint.from_data({**entry.data, CONF_HOST: user_input[CONF_HOST]})
+                endpoint = Endpoint.from_data(
+                    {
+                        **entry.data,
+                        CONF_HOST: user_input[CONF_HOST],
+                        const.CONF_LAN_CONFIRMED: user_input.get(const.CONF_LAN_CONFIRMED, False),
+                    }
+                )
+                check_legacy_disabled(self.hass, endpoint)
                 if entry.unique_id != endpoint.identity:
                     raise InvalidConfiguration("invalid_mac")
             except InvalidConfiguration as err:
@@ -92,7 +110,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     if entry.runtime_data.client.snapshot.available:
                         return self.async_update_reload_and_abort(
                             entry,
-                            data_updates=endpoint.data(),
+                            data=endpoint.data(),
                             reload_even_if_entry_is_unchanged=False,
                         )
                     errors["base"] = "cannot_connect"
@@ -111,10 +129,12 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         if self._host_in_use(endpoint.host, exclude=entry.entry_id):
                             return self.async_abort(reason="endpoint_configured")
                         result = self.async_update_reload_and_abort(
-                            entry, data_updates=endpoint.data()
+                            entry, data=endpoint.data()
                         )
                         committed = True
                         return result
+                    except InvalidConfiguration as err:
+                        errors["base"] = err.key
                     except EndpointBusy:
                         errors["base"] = "endpoint_busy"
                     except SessionError:
@@ -129,7 +149,12 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema({probatio.Required(CONF_HOST): str}),
+                probatio.Schema(
+                    {
+                        probatio.Required(CONF_HOST): str,
+                        probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
+                    }
+                ),
                 user_input or {CONF_HOST: entry.data[CONF_HOST]},
             ),
             errors=errors,

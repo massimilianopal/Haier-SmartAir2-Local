@@ -3,25 +3,31 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add reference-profile simulator",
-        "description": "Development build: only a local loopback simulator is allowed. No physical air conditioner can be configured yet. Select the known module profile and enter the simulator IPv4 address and MAC identity.",
+        "title": "Add read-only trial device",
+        "description": "Experimental read-only hardware trial. Back up and disable the old Haier integration before connecting. Only a selected reference profile and literal IPv4 address are accepted; no control commands.",
         "data": {
           "host": "IPv4 address",
           "mac": "Module MAC address",
           "profile": "Device profile",
-          "name": "Name"
+          "name": "Name",
+          "confirm_read_only_lan": "Confirm read-only LAN trial"
         },
         "data_description": {
-          "host": "Literal loopback IPv4 address, such as 127.0.0.1.",
+          "host": "Literal private IPv4 or loopback address.",
           "mac": "Twelve hexadecimal digits or six separated octets.",
-          "profile": "Select the explicitly supported reference layout; the app name alone is not sufficient."
+          "profile": "Select the explicitly supported reference layout; the app name alone is not sufficient.",
+          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation."
         }
       },
       "reconfigure": {
-        "title": "Change simulator address",
+        "title": "Change trial device address",
         "description": "The identity and profile remain unchanged. The old session is closed before validating a different address; a failed check restores the old entry.",
         "data": {
-          "host": "New IPv4 address"
+          "host": "New IPv4 address",
+          "confirm_read_only_lan": "Confirm read-only LAN trial"
+        },
+        "data_description": {
+          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation."
         }
       }
     },
@@ -29,9 +35,10 @@
       "invalid_host": "Enter a literal private or loopback IPv4 address.",
       "invalid_mac": "Enter a valid individual module MAC address.",
       "invalid_profile": "This module profile is not supported.",
-      "hardware_validation_pending": "Physical-device validation is not yet approved. Only loopback simulation is enabled.",
+      "hardware_validation_pending": "Explicit confirmation is required for a physical LAN read-only trial.",
       "cannot_connect": "No valid status response was received. Check the address and identity.",
-      "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes."
+      "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes.",
+      "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -52,13 +59,16 @@
       "message": "The configured device profile is unsupported."
     },
     "hardware_validation_pending": {
-      "message": "Physical connections are disabled until hardware validation."
+      "message": "Explicit confirmation is required for a physical LAN read-only trial."
     },
     "endpoint_busy": {
       "message": "An active session or validation already owns this endpoint."
     },
     "cannot_connect": {
       "message": "Waiting for a validated device status response."
+    },
+    "legacy_integration_active": {
+      "message": "Disable and unload the old Haier integration before starting the trial."
     }
   }
 }

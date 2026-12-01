@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME
 from homeassistant.core import HomeAssistant, callback
 
@@ -35,6 +36,7 @@ class Endpoint:
 
     host: str
     identity: str
+    lan_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -48,6 +50,12 @@ class Endpoint:
             raise InvalidConfiguration("invalid_host")
         if const.SIMULATOR_ONLY and not address.is_loopback:
             raise InvalidConfiguration("hardware_validation_pending")
+        lan = not address.is_loopback
+        if lan and (
+            data.get(const.CONF_LAN_CONFIRMED) is not True
+            or any(address in (n.network_address, n.broadcast_address) for n in _LAN_NETWORKS)
+        ):
+            raise InvalidConfiguration("hardware_validation_pending")
         try:
             identity = normalize_identity(data.get(CONF_MAC, ""))
         except IdentityError:
@@ -57,14 +65,29 @@ class Endpoint:
         # A multicast address cannot identify an individual Wi-Fi module.
         if int(identity[:2], 16) & 1:
             raise InvalidConfiguration("invalid_mac")
-        return cls(str(address), identity)
+        return cls(str(address), identity, lan)
 
-    def data(self) -> dict[str, str]:
-        return {
+    def data(self) -> dict[str, str | bool]:
+        data: dict[str, str | bool] = {
             CONF_HOST: self.host,
             CONF_MAC: self.identity,
             const.CONF_PROFILE: const.REFERENCE_PROFILE,
         }
+        if self.lan_confirmed:
+            data[const.CONF_LAN_CONFIRMED] = True
+        return data
+
+
+@callback
+def check_legacy_disabled(hass: HomeAssistant, endpoint: Endpoint) -> None:
+    """Fail closed until the old integration is disabled and unloaded."""
+    if IPv4Address(endpoint.host).is_loopback:
+        return
+    if any(
+        entry.disabled_by is None or entry.state is not ConfigEntryState.NOT_LOADED
+        for entry in hass.config_entries.async_entries(const.LEGACY_DOMAIN)
+    ):
+        raise InvalidConfiguration("legacy_integration_active")
 
 
 @dataclass(slots=True, repr=False)
@@ -84,6 +107,7 @@ class Lease:
 
 @callback
 def reserve(hass: HomeAssistant, endpoint: Endpoint) -> Lease:
+    check_legacy_disabled(hass, endpoint)
     # Shared reservations only; all per-entry runtime state uses runtime_data.
     registry: set[tuple[str, str]] = hass.data.setdefault(const.DOMAIN, set())
     keys = (("host", endpoint.host), ("mac", endpoint.identity))
@@ -97,7 +121,7 @@ def build_client(endpoint: Endpoint) -> Client:
     """Central factory: no power commands and no cloud/configurable port."""
     # Defend in depth even if a caller constructs Endpoint directly.
     checked = Endpoint.from_data(endpoint.data())
-    return Client(checked.host, checked.identity, port=const.PORT)
+    return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
 
 async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:

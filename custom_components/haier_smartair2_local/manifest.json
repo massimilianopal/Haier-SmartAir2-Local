@@ -1,12 +1,14 @@
 {
   "domain": "haier_smartair2_local",
   "name": "Haier SmartAir2 Local",
-  "codeowners": ["@massimilianopal"],
+  "codeowners": [
+    "@massimilianopal"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/massimilianopal/Haier-SmartAir2-Local",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/massimilianopal/Haier-SmartAir2-Local/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.1.0-dev.1"
 }

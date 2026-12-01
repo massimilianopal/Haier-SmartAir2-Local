@@ -29,6 +29,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HaierConfigEntry) -> Non
         raise ConfigEntryError(translation_domain=DOMAIN, translation_key=err.key) from None
     try:
         lease = reserve(hass, endpoint)
+    except InvalidConfiguration as err:
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key=err.key) from None
     except EndpointBusy:
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN, translation_key="endpoint_busy"
