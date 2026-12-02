@@ -1,6 +1,6 @@
 """Confirmed climate state with an opt-in dedicated power-only trial."""
 
-from typing import Any
+from typing import Any, NoReturn
 
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
 from homeassistant.const import CONF_MAC, UnitOfTemperature
@@ -148,7 +148,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         }
 
     @staticmethod
-    def _reject() -> None:
+    def _reject() -> NoReturn:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="read_only")
 
     async def _set_power(self, power: bool) -> None:
@@ -187,12 +187,22 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             or type(value) not in (int, float)
             or value not in (23, 24)
             or kwargs.get("hvac_mode", HVACMode.HEAT) != HVACMode.HEAT
-            or set(kwargs) - {"temperature", "hvac_mode"}
+            # HA forwards service routing metadata together with the value.
+            or set(kwargs)
+            - {
+                "temperature",
+                "hvac_mode",
+                "entity_id",
+                "device_id",
+                "area_id",
+                "floor_id",
+                "label_id",
+            }
         ):
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_target_temperature(int(value))
+            await self.coordinator.client.set_target_temperature(23 if value == 23 else 24)
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key
