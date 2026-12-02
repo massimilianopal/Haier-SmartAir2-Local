@@ -209,6 +209,9 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             }
         ):
             self._reject()
+        # The exact-type guard above also excludes bool and fractional values.
+        # Narrow the type for the static checker before converting HA's float.
+        assert isinstance(value, (int, float))
         try:
             check_legacy_disabled(self.hass, self._endpoint)
             await self.coordinator.client.set_target_temperature(int(value))
