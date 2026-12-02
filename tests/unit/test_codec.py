@@ -22,6 +22,7 @@ from custom_components.haier_smartair2_local.protocol.framing import (
     encode_fan_trial,
     encode_swing_trial,
     encode_mode_trial,
+    encode_non_heat_temperature_trial,
     normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
@@ -187,6 +188,74 @@ class FramingTests(unittest.TestCase):
                     allow_mode_trial=True,
                 )
         decoder = StreamDecoder(IDENTITY, Direction.REQUEST, allow_mode_trial=True)
+        self.assertEqual(decoder.feed(packet)[0].command, Command.GROUP_SET)
+
+    def test_non_heat_temperature_fixed_payload_and_gate(self):
+        for mode in (Mode.COOL, Mode.DRY):
+            for target in range(16, 31):
+                for fan in Fan:
+                    for swing in range(4):
+                        packet = encode_non_heat_temperature_trial(
+                            IDENTITY, 42, mode, target, fan, swing
+                        )
+                        expected = bytes.fromhex("ffff22000000000000014d5f0000000000000000000000")
+                        expected += bytes((mode.value, 0, fan.value, 0, swing))
+                        expected += bytes.fromhex("000100000000")
+                        expected += bytes(
+                            (0, target - 16, 0xD0 + mode.value + fan.value + swing + target - 16)
+                        )
+                        self.assertEqual(packet[80:], expected)
+                        self.assertEqual(
+                            decode_frame(
+                                packet,
+                                IDENTITY,
+                                Direction.REQUEST,
+                                allow_non_heat_temperature_trial=True,
+                            ).command,
+                            Command.GROUP_SET,
+                        )
+                        if (target, fan, swing) != (24, Fan.AUTO, 0):
+                            with self.assertRaises(UnsupportedCommand):
+                                decode_frame(
+                                    packet,
+                                    IDENTITY,
+                                    Direction.REQUEST,
+                                    allow_swing_trial=True,
+                                    allow_mode_trial=True,
+                                )
+        packet = encode_non_heat_temperature_trial(IDENTITY, 42, Mode.DRY, 23, Fan.LOW, 3)
+        for offset, value in (
+            (84, 1),
+            (92, 1),
+            (102, 1),
+            (103, 0),
+            (103, 3),
+            (104, 1),
+            (105, 4),
+            (106, 1),
+            (107, 4),
+            (109, 0x11),
+            (111, 1),
+            (113, 1),
+            (114, 1),
+            (115, 15),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                decode_frame(
+                    changed(packet, offset, value, repair_checksum=True),
+                    IDENTITY,
+                    Direction.REQUEST,
+                    allow_non_heat_temperature_trial=True,
+                )
+        for mode in (Mode.SMART, Mode.HEAT, Mode.FAN, 1, None):
+            with self.assertRaises(UnsupportedCommand):
+                encode_non_heat_temperature_trial(IDENTITY, 42, mode, 23, Fan.LOW, 3)
+        for invalid in (15, 31, 23.0, True):
+            with self.assertRaises(UnsupportedCommand):
+                encode_non_heat_temperature_trial(IDENTITY, 42, Mode.DRY, invalid, Fan.LOW, 3)
+        with self.assertRaises(UnsupportedCommand):
+            encode_mode_trial(IDENTITY, 42, Mode.SMART, 25)
+        decoder = StreamDecoder(IDENTITY, Direction.REQUEST, allow_non_heat_temperature_trial=True)
         self.assertEqual(decoder.feed(packet)[0].command, Command.GROUP_SET)
 
     def test_group_and_other_commands_are_unavailable(self):

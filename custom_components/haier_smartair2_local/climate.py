@@ -179,7 +179,10 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         # HA has no dedicated read-only climate flag. Advertise only the
         # currently reported mode and explicitly reject every setter.
         if self._mode_enabled:
-            return [HVACMode.OFF, *_TRIAL_HVAC_MODES]
+            return [
+                HVACMode.OFF,
+                *(_REPORTED_MODES[mode] for mode in self.coordinator.client.mode_choices),
+            ]
         if self._power_enabled:
             state = self._reported
             if state is not None and state.mode is not None and state.mode in _REPORTED_MODES:
@@ -220,6 +223,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             "combined_controls_trial": self._endpoint.combined_trial_confirmed,
             "swing_trial": self._endpoint.swing_trial_confirmed,
             "mode_trial": self._endpoint.mode_trial_confirmed,
+            "non_heat_temperature_trial": self._endpoint.non_heat_temperature_trial_confirmed,
             "mode_control_available": self._mode_enabled,
             "swing_control_available": self._swing_enabled,
             "fan_control_available": self._fan_enabled,
@@ -260,7 +264,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         if state.mode is desired:
             await self._set_power(True, expected_mode=desired)
             return
-        if not self._mode_enabled:
+        if not self._mode_enabled or desired not in self.coordinator.client.mode_choices:
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
@@ -285,11 +289,15 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         value = kwargs.get("temperature")
+        state = self._reported
+        mode = self.hvac_mode
         if (
             not self._temperature_enabled
             or type(value) not in (int, float)
             or value not in TEMPERATURE_RANGE_C
-            or kwargs.get("hvac_mode", HVACMode.HEAT) != HVACMode.HEAT
+            or state is None
+            or state.mode not in (Mode.HEAT, Mode.COOL, Mode.DRY)
+            or kwargs.get("hvac_mode", mode) != mode
             # HA forwards service routing metadata together with the value.
             or set(kwargs)
             - {
@@ -308,7 +316,9 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         assert isinstance(value, (int, float))
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_target_temperature(int(value))
+            await self.coordinator.client.set_target_temperature(
+                int(value), expected_mode=state.mode
+            )
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key

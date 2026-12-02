@@ -10,6 +10,7 @@ from .const import (
     CONF_COMBINED_TRIAL,
     CONF_SWING_TRIAL,
     CONF_MODE_TRIAL,
+    CONF_NON_HEAT_TEMPERATURE_TRIAL,
     CONF_TEMPERATURE_TRIAL,
     REFERENCE_PROFILE,
     SIMULATOR_ONLY,
@@ -28,11 +29,13 @@ async def async_get_config_entry_diagnostics(
         "profile": REFERENCE_PROFILE,
         "simulator_only": SIMULATOR_ONLY,
         "read_only": config_entry.data.get(CONF_POWER_TRIAL) is not True,
-        "build_stage": "hardware_mode_trial",
+        "build_stage": "hardware_non_heat_temperature_trial",
         "temperature_trial": config_entry.data.get(CONF_TEMPERATURE_TRIAL) is True,
         "fan_trial": config_entry.data.get(CONF_FAN_TRIAL) is True,
         "combined_controls_trial": config_entry.data.get(CONF_COMBINED_TRIAL) is True,
         "swing_trial": config_entry.data.get(CONF_SWING_TRIAL) is True,
         "mode_trial": config_entry.data.get(CONF_MODE_TRIAL) is True,
+        "non_heat_temperature_trial": config_entry.data.get(CONF_NON_HEAT_TEMPERATURE_TRIAL)
+        is True,
         "session": runtime.client.diagnostics() if runtime is not None else {"phase": "not_loaded"},
     }

@@ -42,6 +42,8 @@ class Mode(IntEnum):
 # First mode-only hardware trial: the common settings observed during IR discovery.
 MODE_TRIAL_MODES = (Mode.HEAT, Mode.COOL, Mode.DRY, Mode.SMART)
 MODE_TRIAL_TARGET = 24
+NON_HEAT_TEMPERATURE_MODES = (Mode.COOL, Mode.DRY)
+MANUAL_MODE_TRIAL_MODES = (Mode.HEAT, *NON_HEAT_TEMPERATURE_MODES)
 
 
 class Fan(IntEnum):

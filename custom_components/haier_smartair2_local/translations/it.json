@@ -30,7 +30,8 @@
           "confirm_fan_trial": "Abilita collaudo sperimentale ventola",
           "confirm_combined_controls_trial": "Abilita collaudo combinato temperatura e ON/OFF con tutte le velocità",
           "confirm_swing_trial": "Abilita collaudo sperimentale oscillazioni",
-          "confirm_mode_trial": "Abilita collaudo sperimentale modalità"
+          "confirm_mode_trial": "Abilita collaudo sperimentale modalità",
+          "confirm_non_heat_temperature_trial": "Abilita la regolazione sperimentale della temperatura in Cool e Dry"
         },
         "data_description": {
           "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
@@ -39,7 +40,8 @@
           "confirm_fan_trial": "Autorizzo la variazione della sola velocità ventola (alta, media, bassa, auto) in riscaldamento, con climatizzatore acceso ed entrambe le oscillazioni attive. Il setpoint rimane invariato. Senza il collaudo combinato, ripristina la ventola media per modificare la temperatura.",
           "confirm_combined_controls_trial": "Autorizzo temperatura e ON/OFF con tutte le velocità note in riscaldamento e con entrambe le oscillazioni attive. Il comando temperatura conserva la ventola e viceversa. Nessuna modalità aggiuntiva.",
           "confirm_swing_trial": "Autorizzo i quattro stati di oscillazione (nessuna, verticale, orizzontale, entrambe) e il mantenimento dei relativi bit durante i cambi di ventola, temperatura e ON/OFF. In riscaldamento; temperatura, ventola e oscillazioni modificabili solo a climatizzatore acceso. Le posizioni fisse delle alette non sono note e potrebbero cambiare.",
-          "confirm_mode_trial": "Autorizzo cambi manuali tra riscaldamento, raffreddamento, deumidificazione e SMART (Auto in HA) a climatizzatore acceso, 24 °C, ventola Auto e oscillazioni disattivate; ON/OFF può mantenere questo profilo. Gli altri controlli fuori dal riscaldamento e la sola ventilazione restano disabilitati."
+          "confirm_mode_trial": "Autorizzo cambi manuali tra riscaldamento, raffreddamento, deumidificazione e SMART (Auto in HA) a climatizzatore acceso, 24 °C, ventola Auto e oscillazioni disattivate; ON/OFF può mantenere questo profilo. Gli altri controlli fuori dal riscaldamento e la sola ventilazione restano disabilitati.",
+          "confirm_non_heat_temperature_trial": "Autorizzo temperature intere da 16 a 30 °C in Cool e Dry a unità accesa, mantenendo modalità, ventilazione e oscillazione note. ON/OFF può mantenere questi valori; i cambi tra Heat, Cool e Dry mantengono il setpoint con ventilazione Auto e oscillazioni disattivate. Smart resta limitato a 24 °C per i cambi modalità. Nessun nuovo controllo ventilazione o oscillazione in modalità diverse da Heat. Verifica fisica ancora da completare."
         }
       }
     },
@@ -56,7 +58,8 @@
       "fan_requires_temperature_trial": "Abilita anche il collaudo temperatura.",
       "combined_requires_fan_trial": "Abilita anche il collaudo ventola.",
       "swing_requires_combined_trial": "Abilita anche il collaudo combinato.",
-      "mode_requires_swing_trial": "Abilita anche il collaudo oscillazioni."
+      "mode_requires_swing_trial": "Abilita anche il collaudo oscillazioni.",
+      "non_heat_temperature_requires_mode_trial": "Abilita anche la prova delle modalità operative."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -117,6 +120,9 @@
     },
     "mode_trial_failed": {
       "message": "Modalità non confermata o impostazioni differenti. Controlla lo stato reale; il comando non verrà ritentato automaticamente."
+    },
+    "non_heat_temperature_requires_mode_trial": {
+      "message": "Abilita anche la prova delle modalità operative."
     }
   }
 }

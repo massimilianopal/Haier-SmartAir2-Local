@@ -99,6 +99,7 @@ class Simulator:
             allow_fan_trial=True,
             allow_swing_trial=True,
             allow_mode_trial=True,
+            allow_non_heat_temperature_trial=True,
         )
         try:
             if self.startup_report:
