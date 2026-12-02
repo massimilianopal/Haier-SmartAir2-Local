@@ -9,6 +9,8 @@ import re
 
 from .errors import IdentityError, ProtocolError, UnsupportedCommand
 from .models import (
+    MODE_TRIAL_MODES,
+    MODE_TRIAL_TARGET,
     TEMPERATURE_MIN_C,
     TEMPERATURE_RANGE_C,
     Command,
@@ -16,6 +18,7 @@ from .models import (
     Fan,
     Frame,
     FrameType,
+    Mode,
 )
 
 ENVELOPE_SIZE = 80
@@ -69,6 +72,7 @@ def decode_frame(
     allow_temperature_trial: bool = False,
     allow_fan_trial: bool = False,
     allow_swing_trial: bool = False,
+    allow_mode_trial: bool = False,
 ) -> Frame:
     """Validate a complete single frame, without guessing other dialects."""
     if not isinstance(direction, Direction):
@@ -130,22 +134,39 @@ def decode_frame(
                 allow_temperature_trial is True
                 or allow_fan_trial is True
                 or allow_swing_trial is True
+                or allow_mode_trial is True
             )
             and inner_length == STATUS_INNER
             and inner[4:9] == bytes(5)
             and inner[12:22] == bytes(10)
-            and inner[22:24] == bytes.fromhex("0002")
             and (
-                (allow_temperature_trial is True and inner[24:26] == b"\x00\x01")
-                or (
-                    (allow_fan_trial is True or allow_swing_trial is True)
-                    and inner[24] == 0
-                    and inner[25] in range(4)
+                (
+                    allow_mode_trial is True
+                    and inner[22] == 0
+                    and inner[23] in MODE_TRIAL_MODES
+                    and inner[24:28] == bytes.fromhex("0003 0000")
+                    and inner[34:36] == bytes((0, MODE_TRIAL_TARGET - TEMPERATURE_MIN_C))
                 )
-            )
-            and (
-                inner[26:28] == b"\x00\x03"
-                or (allow_swing_trial is True and inner[26] == 0 and inner[27] in range(4))
+                or (
+                    inner[22:24] == bytes.fromhex("0002")
+                    and (
+                        allow_temperature_trial is True
+                        or allow_fan_trial is True
+                        or allow_swing_trial is True
+                    )
+                    and (
+                        (allow_temperature_trial is True and inner[24:26] == b"\x00\x01")
+                        or (
+                            (allow_fan_trial is True or allow_swing_trial is True)
+                            and inner[24] == 0
+                            and inner[25] in range(4)
+                        )
+                    )
+                    and (
+                        inner[26:28] == b"\x00\x03"
+                        or (allow_swing_trial is True and inner[26] == 0 and inner[27] in range(4))
+                    )
+                )
             )
             and inner[28:34] == bytes.fromhex("0001 0000 0000")
             and inner[34] == 0
@@ -203,6 +224,16 @@ def encode_swing_trial(
     return _encode_group_trial(identity, sequence, temperature, fan, swing)
 
 
+def encode_mode_trial(identity: str, sequence: int, mode: Mode) -> bytes:
+    """Only the fixed 24 °C/Auto/Off group profile, with a recognized mode."""
+    if not isinstance(mode, Mode) or mode not in MODE_TRIAL_MODES:
+        raise UnsupportedCommand("Operating mode is not enabled")
+    packet = bytearray(_encode_group_trial(identity, sequence, MODE_TRIAL_TARGET, Fan.AUTO, 0))
+    packet[ENVELOPE_SIZE + 23] = mode.value
+    packet[-1] = checksum(bytes(packet[ENVELOPE_SIZE:-1]))
+    return bytes(packet)
+
+
 def _encode_group_trial(
     identity: str, sequence: int, temperature: int, fan: Fan, swing: int = 3
 ) -> bytes:
@@ -243,6 +274,7 @@ class StreamDecoder:
         allow_temperature_trial: bool = False,
         allow_fan_trial: bool = False,
         allow_swing_trial: bool = False,
+        allow_mode_trial: bool = False,
     ) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
@@ -251,6 +283,7 @@ class StreamDecoder:
         self._allow_temperature_trial = allow_temperature_trial is True
         self._allow_fan_trial = allow_fan_trial is True
         self._allow_swing_trial = allow_swing_trial is True
+        self._allow_mode_trial = allow_mode_trial is True
         self._buffer = bytearray()
         self._failed = False
 
@@ -286,6 +319,7 @@ class StreamDecoder:
                         allow_temperature_trial=self._allow_temperature_trial,
                         allow_fan_trial=self._allow_fan_trial,
                         allow_swing_trial=self._allow_swing_trial,
+                        allow_mode_trial=self._allow_mode_trial,
                     )
                 )
                 offset += total

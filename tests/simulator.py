@@ -37,6 +37,7 @@ class Simulator:
         self.reject_temperature = False
         self.reject_fan = False
         self.reject_swing = False
+        self.reject_mode = False
         self.group_frames = []
         self.delay = 0
         self.fragment = False
@@ -97,6 +98,7 @@ class Simulator:
             allow_temperature_trial=True,
             allow_fan_trial=True,
             allow_swing_trial=True,
+            allow_mode_trial=True,
         )
         try:
             if self.startup_report:
@@ -130,6 +132,8 @@ class Simulator:
                             self.swing ^= 2
                     if frame.command is Command.GROUP_SET:
                         self.group_frames.append(frame.inner)
+                        if not self.reject_mode:
+                            self.mode = frame.inner[23]
                         if not self.reject_fan:
                             self.fan = frame.inner[25]
                         if not self.reject_swing:

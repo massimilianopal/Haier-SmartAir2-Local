@@ -10,6 +10,7 @@ from custom_components.haier_smartair2_local.protocol import (
     Command,
     CommandRejected,
     Fan,
+    Mode,
     NotReady,
     SessionError,
     Timing,
@@ -63,6 +64,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         fan_trial=False,
         combined_trial=False,
         swing_trial=False,
+        mode_trial=False,
         **options,
     ):
         client = Client(
@@ -75,6 +77,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             allow_fan_trial=fan_trial,
             allow_combined_trial=combined_trial,
             allow_swing_trial=swing_trial,
+            allow_mode_trial=mode_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -555,6 +558,148 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             heartbeat=2,
             stale_after=3,
         )
+
+    async def ready_mode(self, **overrides):
+        self.sim.power = True
+        self.sim.target = 24
+        self.sim.fan = 3
+        self.sim.swing = 0
+        self.sim.mode = 0
+        return await self.ready(
+            power=True,
+            trial=True,
+            temperature_trial=True,
+            fan_trial=True,
+            combined_trial=True,
+            swing_trial=True,
+            mode_trial=True,
+            heartbeat=2,
+            stale_after=3,
+            **overrides,
+        )
+
+    async def test_mode_trial_roundtrip_and_other_controls(self):
+        client = await self.ready_mode()
+        for mode in (Mode.DRY, Mode.COOL, Mode.HEAT, Mode.SMART):
+            self.assertTrue(client.mode_control_available)
+            actual = await client.set_mode(mode)
+            self.assertEqual(
+                (
+                    actual.mode,
+                    actual.fan,
+                    actual.target_temperature,
+                    actual.airflow_word,
+                    actual.power,
+                ),
+                (mode, Fan.AUTO, 24, 0, True),
+            )
+            self.assertEqual(
+                self.sim.group_frames[-1][22:36],
+                bytes((0, mode.value, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8)),
+            )
+            self.assertEqual(client.temperature_control_available, mode is Mode.HEAT)
+            self.assertEqual(client.fan_control_available, mode is Mode.HEAT)
+            self.assertEqual(client.swing_control_available, mode is Mode.HEAT)
+        count = len(self.sim.group_frames)
+        for mutation in (
+            client.set_target_temperature(25),
+            client.set_fan(Fan.HIGH),
+            client.set_swing(3),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                await mutation
+        self.assertEqual(len(self.sim.group_frames), count)
+        await client.set_mode(Mode.SMART)
+        self.assertEqual(len(self.sim.group_frames), count)
+        await client.set_power(False)
+        self.assertFalse(client.mode_control_available)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_mode(Mode.COOL)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_power(True, expected_mode=Mode.COOL)
+        self.assertFalse(self.sim.power)
+        await client.set_power(True, expected_mode=Mode.SMART)
+        self.assertTrue(client.mode_control_available)
+        self.assertEqual(self.sim.mode, 0)
+
+    async def test_mode_trial_requires_consent_and_exact_profile(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_mode_trial=True)
+        old = await self.ready_swing()
+        with self.assertRaises(UnsupportedCommand):
+            await old.set_mode(Mode.COOL)
+        await old.stop()
+        client = await self.ready_mode()
+        for invalid in (Mode.FAN, 1, None, True, "auto"):
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_mode(invalid)
+        for field, value in (
+            ("mode", 3),
+            ("fan", 1),
+            ("swing", 3),
+            ("target", 25),
+            ("extra", 1),
+            ("word11", 1),
+            ("flags_extra", 2),
+            ("power", False),
+        ):
+            oldvalue = getattr(self.sim, field)
+            setattr(self.sim, field, value)
+            await client.query()
+            self.assertFalse(client.mode_control_available)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_mode(Mode.COOL)
+            setattr(self.sim, field, oldvalue)
+            await client.query()
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_mode_rejection_and_independent_readback(self):
+        client = await self.ready_mode()
+        self.sim.reject_mode = True
+        with self.assertRaises(CommandRejected):
+            await client.set_mode(Mode.COOL)
+        self.sim.reject_mode = False
+
+        def change_on_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.mode == 1:
+                self.sim.fan = 1
+
+        self.sim.before_reply = change_on_readback
+        with self.assertRaises(CommandRejected):
+            await client.set_mode(Mode.COOL)
+        self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def test_mode_reply_collateral_change(self):
+        client = await self.ready_mode()
+        self.sim.change_swing_on_temperature = True
+        with self.assertRaises(CommandRejected):
+            await client.set_mode(Mode.COOL)
+        self.assertEqual(len(self.sim.group_frames), 1)
+        self.assertFalse(client.mode_control_available)
+
+    async def test_mode_readback_timeout_no_replay(self):
+        client = await self.ready_mode()
+
+        def fail_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.mode == 1:
+                self.sim.silence = True
+
+        self.sim.before_reply = fail_readback
+        with self.assertRaises(UncertainResult):
+            await client.set_mode(Mode.COOL)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_mode_uses_shared_mutation_lock(self):
+        client = await self.ready_mode()
+        self.sim.delay = 0.02
+        pending = asyncio.create_task(client.set_mode(Mode.COOL))
+        await asyncio.sleep(0)
+        with self.assertRaises(Busy):
+            await client.set_mode(Mode.DRY)
+        with self.assertRaises(Busy):
+            await client.set_power(False)
+        await pending
+        self.assertEqual(len(self.sim.group_frames), 1)
 
     async def test_swing_requires_explicit_new_consent(self):
         with self.assertRaises(UnsupportedCommand):

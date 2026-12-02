@@ -62,6 +62,7 @@ async def simulator(hass: HomeAssistant, monkeypatch, socket_enabled):
             allow_fan_trial=checked.fan_trial_confirmed,
             allow_combined_trial=checked.combined_trial_confirmed,
             allow_swing_trial=checked.swing_trial_confirmed,
+            allow_mode_trial=checked.mode_trial_confirmed,
         )
 
     monkeypatch.setattr(connection, "build_client", factory)

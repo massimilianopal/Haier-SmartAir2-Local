@@ -39,6 +39,11 @@ class Mode(IntEnum):
     DRY = 4
 
 
+# First mode-only hardware trial: the common settings observed during IR discovery.
+MODE_TRIAL_MODES = (Mode.HEAT, Mode.COOL, Mode.DRY, Mode.SMART)
+MODE_TRIAL_TARGET = 24
+
+
 class Fan(IntEnum):
     HIGH = 0
     MEDIUM = 1

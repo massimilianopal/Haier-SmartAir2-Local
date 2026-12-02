@@ -255,14 +255,14 @@ async def test_climate_ir_updates_read_only_and_registry(hass, simulator):
     assert all(command is Command.QUERY for command, _ in simulator.requests)
 
 
-async def test_unknown_telemetry_and_smart_are_not_guessed(hass, simulator):
+async def test_unknown_telemetry_and_confirmed_smart(hass, simulator):
     entry = await setup_entry(hass)
     eid = entity_id(hass, entry)
     simulator.power = True
-    simulator.mode = 0  # SMART semantics not established
+    simulator.mode = 0  # IR-confirmed SMART
     simulator.ambient = 5
     await simulator.push()
-    await until(lambda: hass.states.get(eid).state == "unknown")
+    await until(lambda: hass.states.get(eid).state == "auto")
     assert hass.states.get(eid).attributes["current_temperature"] is None
     assert hass.states.get(eid).attributes["reported_mode"] == "smart"
 
@@ -706,3 +706,79 @@ async def test_swing_modes_opt_in_and_keep_other_controls(hass, simulator):
     assert hass.states.get(eid).attributes["temperature_control_available"]
     with pytest.raises(HomeAssistantError):
         await call("set_swing_mode", swing_mode="vertical")
+
+
+async def test_operating_modes_opt_in_and_profile_gate(hass, simulator):
+    simulator.power = True
+    simulator.mode = 0
+    simulator.target = 24
+    simulator.fan = 3
+    simulator.swing = 0
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    controls = {
+        const.CONF_POWER_TRIAL: True,
+        const.CONF_TEMPERATURE_TRIAL: True,
+        const.CONF_FAN_TRIAL: True,
+        const.CONF_COMBINED_TRIAL: True,
+    }
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_MODE_TRIAL: True}
+    )
+    assert result["errors"] == {"base": "mode_requires_swing_trial"}
+    controls[const.CONF_SWING_TRIAL] = True
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+
+    async def call(service, **data):
+        return await hass.services.async_call(
+            CLIMATE_DOMAIN, service, {"entity_id": eid, **data}, blocking=True
+        )
+
+    with pytest.raises(HomeAssistantError):
+        await call("set_hvac_mode", hvac_mode="cool")
+    assert not simulator.group_frames
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_MODE_TRIAL: True}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    await hass.async_block_till_done()
+    assert entry.data[const.CONF_MODE_TRIAL] is True
+    assert entity_id(hass, entry) == eid
+    assert set(hass.states.get(eid).attributes["hvac_modes"]) == {
+        "off",
+        "heat",
+        "cool",
+        "dry",
+        "auto",
+    }
+    for mode in ("dry", "cool", "heat", "auto"):
+        await call("set_hvac_mode", hvac_mode=mode)
+        state = hass.states.get(eid)
+        assert state.state == mode
+        assert state.attributes["mode_control_available"]
+        assert state.attributes["reported_target_temperature_c"] == 24
+        assert state.attributes["reported_fan"] == "auto"
+        assert not state.attributes["reported_vertical_oscillation"]
+        assert not state.attributes["reported_horizontal_oscillation"]
+        assert state.attributes["temperature_control_available"] == (mode == "heat")
+        assert state.attributes["fan_control_available"] == (mode == "heat")
+        assert state.attributes["swing_control_available"] == (mode == "heat")
+    with pytest.raises(HomeAssistantError):
+        await call("set_hvac_mode", hvac_mode="fan_only")
+    await call("turn_off")
+    assert hass.states.get(eid).state == "off"
+    assert hass.states.get(eid).attributes["hvac_modes"] == ["off", "auto"]
+    with pytest.raises(HomeAssistantError):
+        await call("set_hvac_mode", hvac_mode="cool")
+    await call("set_hvac_mode", hvac_mode="auto")
+    assert hass.states.get(eid).state == "auto"
+    simulator.target = 25
+    await simulator.push()
+    await until(lambda: not hass.states.get(eid).attributes["mode_control_available"])
+    with pytest.raises(HomeAssistantError):
+        await call("set_hvac_mode", hvac_mode="heat")
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+    assert not entry.data.get(const.CONF_MODE_TRIAL)
+    assert not hass.states.get(eid).attributes["mode_control_available"]

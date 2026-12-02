@@ -21,6 +21,7 @@ from custom_components.haier_smartair2_local.protocol.framing import (
     encode_temperature_trial,
     encode_fan_trial,
     encode_swing_trial,
+    encode_mode_trial,
     normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
@@ -146,6 +147,47 @@ class FramingTests(unittest.TestCase):
         for invalid in (False, True, -1, 4, "both", None):
             with self.assertRaises(UnsupportedCommand):
                 encode_swing_trial(IDENTITY, 42, 23, Fan.HIGH, invalid)
+
+    def test_mode_trial_exact_profile_and_gate(self):
+        for mode in (Mode.HEAT, Mode.COOL, Mode.DRY, Mode.SMART):
+            packet = encode_mode_trial(IDENTITY, 42, mode)
+            expected = bytes.fromhex("ffff22000000000000014d5f0000000000000000000000")
+            expected += bytes((mode.value,)) + bytes.fromhex("000300000001000000000008")
+            expected += bytes((0xDB + mode.value,))
+            self.assertEqual(packet[80:], expected)
+            self.assertEqual(
+                decode_frame(packet, IDENTITY, Direction.REQUEST, allow_mode_trial=True).command,
+                Command.GROUP_SET,
+            )
+            if mode is not Mode.HEAT:
+                with self.assertRaises(UnsupportedCommand):
+                    decode_frame(packet, IDENTITY, Direction.REQUEST, allow_swing_trial=True)
+        for invalid in (Mode.FAN, 1, True, None, "cool"):
+            with self.assertRaises(UnsupportedCommand):
+                encode_mode_trial(IDENTITY, 42, invalid)
+        packet = encode_mode_trial(IDENTITY, 42, Mode.COOL)
+        for offset, value in (
+            (84, 1),
+            (92, 1),
+            (102, 1),
+            (103, 3),
+            (105, 2),
+            (107, 1),
+            (109, 0x11),
+            (111, 1),
+            (113, 1),
+            (114, 1),
+            (115, 9),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                decode_frame(
+                    changed(packet, offset, value, repair_checksum=True),
+                    IDENTITY,
+                    Direction.REQUEST,
+                    allow_mode_trial=True,
+                )
+        decoder = StreamDecoder(IDENTITY, Direction.REQUEST, allow_mode_trial=True)
+        self.assertEqual(decoder.feed(packet)[0].command, Command.GROUP_SET)
 
     def test_group_and_other_commands_are_unavailable(self):
         for command in (

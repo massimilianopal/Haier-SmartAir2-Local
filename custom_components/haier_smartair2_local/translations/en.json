@@ -20,7 +20,7 @@
         }
       },
       "reconfigure": {
-        "title": "Configure ON/OFF, temperature and fan trial",
+        "title": "Configure experimental controls",
         "description": "Identity and profile remain unchanged. Explicitly enable only the experimental controls required for manual testing.",
         "data": {
           "host": "New IPv4 address",
@@ -29,7 +29,8 @@
           "confirm_extended_temperature_trial": "Enable extended experimental temperature trial (16–30 °C)",
           "confirm_fan_trial": "Enable experimental fan trial",
           "confirm_combined_controls_trial": "Enable combined temperature and ON/OFF trial with all fan speeds",
-          "confirm_swing_trial": "Enable experimental swing trial"
+          "confirm_swing_trial": "Enable experimental swing trial",
+          "confirm_mode_trial": "Enable experimental operating mode trial"
         },
         "data_description": {
           "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
@@ -37,7 +38,8 @@
           "confirm_extended_temperature_trial": "I authorize only 16–30 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change.",
           "confirm_fan_trial": "Authorize fan-only changes (high, medium, low, auto) in HEAT, powered on, both oscillations enabled. Retain the current setpoint. Without combined control, restore medium fan to adjust temperature.",
           "confirm_combined_controls_trial": "Authorize temperature and ON/OFF with every recognized fan speed in HEAT with both oscillations enabled. Temperature changes retain the fan setting and vice versa. No additional operating mode.",
-          "confirm_swing_trial": "Authorize the four oscillation settings (off, vertical, horizontal, both) and retention of those bits during temperature, fan and ON/OFF changes. HEAT only; temperature, fan and swing changes require power on. Exact fixed vane positions are unknown and may change."
+          "confirm_swing_trial": "Authorize the four oscillation settings (off, vertical, horizontal, both) and retention of those bits during temperature, fan and ON/OFF changes. HEAT only; temperature, fan and swing changes require power on. Exact fixed vane positions are unknown and may change.",
+          "confirm_mode_trial": "Authorize manual mode-only changes between HEAT, COOL, DRY and SMART (HA Auto) with power on, 24 °C, fan Auto and both oscillations off; dedicated ON/OFF may retain this exact profile. Other controls in non-HEAT modes and Fan Only remain disabled."
         }
       }
     },
@@ -53,7 +55,8 @@
       "temperature_requires_power_trial": "Enable the ON/OFF trial as well.",
       "fan_requires_temperature_trial": "Enable the temperature trial as well.",
       "combined_requires_fan_trial": "Enable the fan trial as well.",
-      "swing_requires_combined_trial": "Enable the combined controls trial as well."
+      "swing_requires_combined_trial": "Enable the combined controls trial as well.",
+      "mode_requires_swing_trial": "Enable the swing trial as well."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -108,6 +111,12 @@
     },
     "swing_trial_failed": {
       "message": "Swing not confirmed or retained settings differ. Check the actual state; the command will not be retried automatically."
+    },
+    "mode_requires_swing_trial": {
+      "message": "Enable the swing trial as well."
+    },
+    "mode_trial_failed": {
+      "message": "Operating mode not confirmed or retained settings differ. Check the actual state; the command will not be retried automatically."
     }
   }
 }
