@@ -1,6 +1,6 @@
 # Dedicated hardware read-only trial (not a release)
 
-This temporary branch is for the owner's approved local trial only. Main remains simulator-only. No publishing or HACS update/install. Version 0.1.0-dev.2 is not a public release.
+This temporary branch is for the owner's approved local trial only. Main remains simulator-only. No publishing or HACS update/install. Version 0.1.0-dev.3 is not a public release.
 
 - Backup existing patched `haier_kzw_w002` directory and HA settings. Keep the existing entry and disable it (do not delete). Confirm no ongoing old TCP session before connecting.
 - Install only `custom_components/haier_smartair2_local` from the exact tested commit, as a separate domain. Do not copy over `haier_kzw_w002`. Restart HA Core to load new source if needed; verify old integration stays disabled.
@@ -28,3 +28,24 @@ never treats it as climate state, never refreshes state freshness or fulfills a
 pending transaction from it, and continues reading. Unknown/malformed frames
 remain fatal. No physical control operations are enabled. Acceptance on the
 physical HA integration remains to be demonstrated.
+
+## 2026-12-02 — keepalive independent of push freshness (dev.3)
+
+dev.2 configured successfully on the physical reference appliance. IR power,
+target and all four fan levels were reflected in HA. During the fan cycle the
+module initiated a graceful TCP FIN, roughly 62 seconds after the last query,
+despite sending multiple valid unsolicited statuses. The client automatically
+reconnected (new SYN ~1.13 s after FIN) and handled the startup report correctly.
+The cause of the FIN is not established; an inbound-idle policy is a plausible
+explanation.
+
+Previously, incoming status pushed the next query deadline forward. dev.3
+separates outgoing heartbeat (15 seconds from last TX in the default profile)
+from state freshness (45 seconds from last valid climate status). Push still
+updates state immediately but cannot postpone the heartbeat or acknowledge its
+correlated response. All traffic remains read-only. Diagnostic metadata adds
+last_tx_age_seconds for the current session, not raw packet or identity data.
+An idle-closing loopback simulator with frequent pushes reproduced the issue
+before the fix; regression tests also require a query timeout if only pushes
+arrive. Physical confirmation still requires a sustained capture showing
+periodic TX despite ongoing pushes and no unexpected connection drop.

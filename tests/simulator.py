@@ -21,6 +21,9 @@ class Simulator:
         self.tasks = set()
         self.connections = 0
         self.requests = []
+        self.request_times = []
+        self.inbound_idle_timeout: float | None = None
+        self.idle_closures = 0
         self.power = False
         self.target = 23
         self.swing = 3
@@ -82,10 +85,21 @@ class Simulator:
         try:
             if self.startup_report:
                 await self._send(writer, auxiliary_report(identity=self.identity) + self.state())
-            while chunk := await reader.read(4096):
+            while True:
+                # Model a peer that closes when the client sends nothing,
+                # regardless of spontaneous outbound reports.
+                try:
+                    async with asyncio.timeout(self.inbound_idle_timeout):
+                        chunk = await reader.read(4096)
+                except TimeoutError:
+                    self.idle_closures += 1
+                    return
+                if not chunk:
+                    break
                 frames = decoder.feed(chunk)
                 for frame in frames:
                     self.requests.append((frame.command, frame.sequence))
+                    self.request_times.append(asyncio.get_running_loop().time())
                     if self.drop_next:
                         self.drop_next = False
                         writer.close()

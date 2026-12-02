@@ -93,6 +93,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(initial["phase"], "stopped")
         self.assertIsNone(initial["confirmed_state_age_seconds"])
         self.assertIsNone(initial["last_valid_age_seconds"])
+        self.assertIsNone(initial["last_tx_age_seconds"])
         with self.assertRaises(NotReady):
             await client.query()
         await client.start()
@@ -102,6 +103,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         diag = client.diagnostics()
         self.assertEqual(diag["phase"], "ready")
         self.assertGreaterEqual(diag["last_valid_age_seconds"], 0)
+        self.assertGreaterEqual(diag["last_tx_age_seconds"], 0)
         self.assertGreaterEqual(diag["confirmed_state_age_seconds"], 0)
         self.assertNotIn(IDENTITY, repr(diag))
         self.assertNotIn("127.0.0.1", repr(diag))
@@ -307,6 +309,41 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await until(lambda: client.snapshot.available)
         self.assertTrue(client.snapshot.available)
         self.assertGreaterEqual(client.diagnostics()["timeouts"], 1)
+
+    async def test_periodic_queries_survive_frequent_push_and_peer_idle_timeout(self):
+        # Scaled model of the observed hardware FIN after ~one minute without TX.
+        self.sim.inbound_idle_timeout = 0.4
+        client = await self.ready(heartbeat=0.1, stale_after=0.75)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + 0.7
+        generation = client.snapshot.generation
+        while loop.time() < end and not self.sim.idle_closures:
+            self.sim.ambient = 18 if self.sim.ambient == 17 else 17
+            await self.sim.push()
+            await asyncio.sleep(0.025)
+        self.assertEqual(self.sim.idle_closures, 0)
+        self.assertEqual(self.sim.connections, 1)
+        self.assertEqual(client.snapshot.generation, generation)
+        self.assertTrue(client.snapshot.available)
+        self.assertGreaterEqual(len(self.sim.requests), 5)
+        self.assertTrue(all(cmd is Command.QUERY for cmd, _ in self.sim.requests))
+        self.assertTrue(
+            all(
+                0.09 <= b - a < 0.3
+                for a, b in zip(self.sim.request_times, self.sim.request_times[1:])
+            )
+        )
+
+    async def test_frequent_push_cannot_acknowledge_missing_heartbeat_reply(self):
+        client = await self.ready(heartbeat=0.1, stale_after=0.75)
+        self.sim.only_push = True
+        async with asyncio.timeout(1.0):
+            while not client.diagnostics()["timeouts"]:
+                await self.sim.push()
+                await asyncio.sleep(0.02)
+        self.assertEqual(client.diagnostics()["last_failure"], "response_timeout")
+        self.assertFalse(client.snapshot.available)
+        self.assertTrue(all(cmd is Command.QUERY for cmd, _ in self.sim.requests))
 
     async def test_queue_limit_and_stop_settles_pending(self):
         client = await self.ready(queue_limit=1)

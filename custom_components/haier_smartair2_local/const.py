@@ -1,7 +1,7 @@
 """Reference profile and pre-validation safeguards."""
 
 DOMAIN = "haier_smartair2_local"
-VERSION = "0.1.0-dev.2"
+VERSION = "0.1.0-dev.3"
 CONF_PROFILE = "profile"
 REFERENCE_PROFILE = "nebula_kzw_w001_word"
 REFERENCE_MODEL = "AS15NS1HRA-WF (KZW-W001)"

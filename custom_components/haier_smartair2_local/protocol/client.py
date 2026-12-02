@@ -145,6 +145,7 @@ class Client:
     def diagnostics(self) -> dict[str, str | int | float | bool | None]:
         """Allowlisted session metadata only, safe even without a loaded device."""
         now = asyncio.get_running_loop().time()
+        last_tx = self._session.last_tx if self._session is not None else -math.inf
         return {
             "phase": self._phase,
             "available": self._snapshot.available,
@@ -157,6 +158,9 @@ class Client:
             "auxiliary_reports": self._auxiliary_report_count,
             "callback_errors": self.callback_errors,
             "last_failure": self._last_failure,
+            "last_tx_age_seconds": (
+                round(max(0.0, now - last_tx), 1) if math.isfinite(last_tx) else None
+            ),
             "last_valid_age_seconds": (
                 round(max(0.0, now - self._last_valid_at), 1)
                 if self._last_valid_at is not None
@@ -418,21 +422,27 @@ class Client:
         loop = asyncio.get_running_loop()
         timing = self._timing
         while not session.closed.is_set():
-            age = loop.time() - session.last_valid
-            if age >= timing.stale_after:
+            now = loop.time()
+            state_remaining = timing.stale_after - (now - session.last_valid)
+            if state_remaining <= 0:
                 self._retire(session, "stale")
                 return
-            if age < timing.heartbeat:
+            # Keepalive cadence is determined by outbound TX, not incoming
+            # telemetry. A steady stream of pushes must never starve requests.
+            heartbeat_remaining = timing.heartbeat - (now - session.last_tx)
+            if heartbeat_remaining > 0:
                 try:
-                    await asyncio.wait_for(session.closed.wait(), timing.heartbeat - age)
+                    await asyncio.wait_for(
+                        session.closed.wait(), min(heartbeat_remaining, state_remaining)
+                    )
                     return
                 except TimeoutError:
                     continue
             try:
                 await self._transaction(session, Command.QUERY)
             except Busy:
-                # Yield with a bounded delay; user traffic may refresh state.
-                await asyncio.sleep(min(timing.min_gap, timing.stale_after - age))
+                # Re-evaluate both deadlines after a bounded yield.
+                await asyncio.sleep(min(timing.min_gap, state_remaining))
 
     def _require_session(self) -> _Session:
         session = self._session

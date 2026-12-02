@@ -277,6 +277,7 @@ async def test_availability_reconnect_diagnostics_and_unload(hass, simulator):
     assert diag["session"]["phase"] == "ready"
     assert diag["session"]["auxiliary_reports"] == 1
     assert diag["session"]["last_valid_age_seconds"] is not None
+    assert diag["session"]["last_tx_age_seconds"] is not None
     assert diag["session"]["confirmed_state_age_seconds"] is not None
     simulator.silence = True
     await simulator.disconnect()
