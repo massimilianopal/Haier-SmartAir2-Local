@@ -20,18 +20,20 @@
         }
       },
       "reconfigure": {
-        "title": "Configure ON/OFF and temperature trial",
+        "title": "Configure ON/OFF, temperature and fan trial",
         "description": "Identity and profile remain unchanged. Explicitly enable only the experimental controls required for manual testing.",
         "data": {
           "host": "New IPv4 address",
           "confirm_read_only_lan": "Confirm read-only LAN trial",
           "confirm_power_trial": "Enable experimental ON/OFF trial",
-          "confirm_extended_temperature_trial": "Enable extended experimental temperature trial (16–30 °C)"
+          "confirm_extended_temperature_trial": "Enable extended experimental temperature trial (16–30 °C)",
+          "confirm_fan_trial": "Enable experimental fan trial"
         },
         "data_description": {
           "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
-          "confirm_power_trial": "I authorize turning this appliance on or off from Home Assistant; other settings are not writable unless separately enabled for the temperature trial.",
-          "confirm_extended_temperature_trial": "I authorize only 16–30 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change."
+          "confirm_power_trial": "Authorize turning this appliance on or off; other settings require separate opt-in.",
+          "confirm_extended_temperature_trial": "I authorize only 16–30 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change.",
+          "confirm_fan_trial": "Authorize fan-only changes (high, medium, low, auto) in HEAT, powered on, both oscillations enabled. Retain the current setpoint. Restore medium fan to adjust temperature."
         }
       }
     },
@@ -44,7 +46,8 @@
       "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes.",
       "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial.",
       "power_trial_existing_session": "First configure and verify the appliance in read-only mode without changing its address.",
-      "temperature_requires_power_trial": "Enable the ON/OFF trial as well."
+      "temperature_requires_power_trial": "Enable the ON/OFF trial as well.",
+      "fan_requires_temperature_trial": "Enable the temperature trial as well."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -84,6 +87,12 @@
     },
     "temperature_trial_failed": {
       "message": "Temperature not confirmed or settings differ. Check the actual state; the command will not be retried automatically."
+    },
+    "fan_requires_temperature_trial": {
+      "message": "Enable the temperature trial as well."
+    },
+    "fan_trial_failed": {
+      "message": "Fan not confirmed or retained settings differ. Check the actual state; the command will not be retried automatically."
     }
   }
 }

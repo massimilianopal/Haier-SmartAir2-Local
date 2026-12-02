@@ -19,6 +19,7 @@ from custom_components.haier_smartair2_local.protocol import (
 from custom_components.haier_smartair2_local.protocol.framing import (
     MAX_CHUNK,
     encode_temperature_trial,
+    encode_fan_trial,
     normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
@@ -64,6 +65,42 @@ class FramingTests(unittest.TestCase):
                 encode_temperature_trial(IDENTITY, 42, value)
         with self.assertRaises(ProtocolError):
             encode_temperature_trial(IDENTITY, 256, 24)
+
+    def test_fan_trial_exact_payload_and_gate(self):
+        for target in range(16, 31):
+            for fan in Fan:
+                packet = encode_fan_trial(IDENTITY, 42, target, fan)
+                expected = bytes.fromhex("ffff22000000000000014d5f00000000000000000000000200")
+                expected += bytes((fan.value,)) + bytes.fromhex("0003000100000000")
+                expected += bytes((0, target - 16, 0xD5 + fan.value + target - 16))
+                self.assertEqual(packet[80:], expected)
+                frame = decode_frame(packet, IDENTITY, Direction.REQUEST, allow_fan_trial=True)
+                self.assertEqual(frame.command, Command.GROUP_SET)
+                if fan is not Fan.MEDIUM:
+                    with self.assertRaises(UnsupportedCommand):
+                        decode_frame(
+                            packet, IDENTITY, Direction.REQUEST, allow_temperature_trial=True
+                        )
+        packet = encode_fan_trial(IDENTITY, 42, 23, Fan.HIGH)
+        for offset, value in (
+            (84, 1),
+            (92, 1),
+            (102, 1),
+            (104, 1),
+            (105, 4),
+            (107, 1),
+            (109, 0x11),
+            (111, 1),
+            (113, 1),
+            (114, 1),
+            (115, 15),
+        ):
+            tampered = changed(packet, offset, value, repair_checksum=True)
+            with self.assertRaises(UnsupportedCommand):
+                decode_frame(tampered, IDENTITY, Direction.REQUEST, allow_fan_trial=True)
+        for invalid in (0, True, 4, "high", None):
+            with self.assertRaises(UnsupportedCommand):
+                encode_fan_trial(IDENTITY, 42, 23, invalid)
 
     def test_group_and_other_commands_are_unavailable(self):
         for command in (

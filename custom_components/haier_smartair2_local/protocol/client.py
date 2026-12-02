@@ -25,6 +25,7 @@ from .framing import (
     MAX_CHUNK,
     StreamDecoder,
     encode_request,
+    encode_fan_trial,
     encode_temperature_trial,
     normalize_identity,
 )
@@ -113,6 +114,7 @@ class Client:
         allow_power_commands: bool = False,
         hardware_power_trial: bool = False,
         allow_temperature_trial: bool = False,
+        allow_fan_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
@@ -143,6 +145,9 @@ class Client:
             allow_power_commands is True and hardware_power_trial is True
         ):
             raise UnsupportedCommand("Temperature trial requires explicit power trial")
+        if allow_fan_trial is True and allow_temperature_trial is not True:
+            raise UnsupportedCommand("Fan trial requires explicit temperature trial")
+        self._allow_fan = allow_fan_trial is True
         self._allow_temperature = allow_temperature_trial is True
         self._host = host
         self._identity = normalize_identity(identity)
@@ -248,12 +253,12 @@ class Client:
         )
 
     @staticmethod
-    def _temperature_profile_supported(state: DeviceState | None) -> bool:
+    def _group_profile_supported(state: DeviceState | None) -> bool:
         return (
             state is not None
             and state.power
             and state.mode is Mode.HEAT
-            and state.fan is Fan.MEDIUM
+            and state.fan is not None
             and state.target_temperature in TEMPERATURE_RANGE_C
             and state.airflow_word == 3
             and not state.power_flags & ~0x11
@@ -262,8 +267,30 @@ class Client:
         )
 
     @staticmethod
+    def _temperature_profile_supported(state: DeviceState | None) -> bool:
+        return (
+            state is not None and state.fan is Fan.MEDIUM and Client._group_profile_supported(state)
+        )
+
+    @staticmethod
     def _temperature_matches(state: DeviceState, target: int) -> bool:
         return Client._temperature_profile_supported(state) and state.target_temperature == target
+
+    @staticmethod
+    def _fan_matches(state: DeviceState, target: int, fan: Fan) -> bool:
+        return (
+            Client._group_profile_supported(state)
+            and state.target_temperature == target
+            and state.fan is fan
+        )
+
+    @property
+    def fan_control_available(self) -> bool:
+        return (
+            self._allow_fan
+            and self._snapshot.available
+            and self._group_profile_supported(self._snapshot.state)
+        )
 
     @property
     def temperature_control_available(self) -> bool:
@@ -547,6 +574,7 @@ class Client:
         syncing: bool = False,
         preflight: DeviceState | None = None,
         requested_target: int | None = None,
+        requested_fan: Fan | None = None,
     ) -> DeviceState:
         if session.waiting >= self._timing.queue_limit:
             raise Busy("Request queue is full")
@@ -591,18 +619,34 @@ class Client:
                 elif command is Command.GROUP_SET:
                     before = session.state
                     if (
-                        not self._allow_temperature
+                        before is None
+                        or preflight is None
                         or type(requested_target) is not int
                         or requested_target not in TEMPERATURE_RANGE_C
-                        or before is None
-                        or preflight is None
-                        or not self._temperature_profile_supported(before)
-                        or not self._temperature_profile_supported(preflight)
                         or before.target_temperature != preflight.target_temperature
+                        or before.fan is not preflight.fan
                     ):
-                        raise UnsupportedCommand("Temperature trial precondition not satisfied")
-                    if before.target_temperature == requested_target:
-                        return before
+                        raise UnsupportedCommand("Group trial precondition not satisfied")
+                    if requested_fan is None:
+                        if (
+                            not self._allow_temperature
+                            or not self._temperature_profile_supported(before)
+                            or not self._temperature_profile_supported(preflight)
+                        ):
+                            raise UnsupportedCommand("Temperature trial precondition not satisfied")
+                        if before.target_temperature == requested_target:
+                            return before
+                    else:
+                        if (
+                            not self._allow_fan
+                            or not isinstance(requested_fan, Fan)
+                            or not self._group_profile_supported(before)
+                            or not self._group_profile_supported(preflight)
+                            or requested_target != before.target_temperature
+                        ):
+                            raise UnsupportedCommand("Fan trial precondition not satisfied")
+                        if before.fan is requested_fan:
+                            return before
                 else:
                     before = None
 
@@ -610,7 +654,13 @@ class Client:
                 session.sequence = (sequence + 1) & 0xFF
                 if command is Command.GROUP_SET:
                     assert requested_target is not None
-                    packet = encode_temperature_trial(self._identity, sequence, requested_target)
+                    packet = (
+                        encode_temperature_trial(self._identity, sequence, requested_target)
+                        if requested_fan is None
+                        else encode_fan_trial(
+                            self._identity, sequence, requested_target, requested_fan
+                        )
+                    )
                 else:
                     packet = encode_request(self._identity, sequence, command)
                 pending = _Pending(sequence, loop.create_future())
@@ -640,8 +690,13 @@ class Client:
                     session.pending = None
                 if command is Command.GROUP_SET:
                     assert requested_target is not None
-                    if not self._temperature_matches(state, requested_target):
-                        raise CommandRejected("Temperature command or retained settings differ")
+                    matches = (
+                        self._temperature_matches(state, requested_target)
+                        if requested_fan is None
+                        else self._fan_matches(state, requested_target, requested_fan)
+                    )
+                    if not matches:
+                        raise CommandRejected("Group command or retained settings differ")
                 elif before is not None and (
                     state.power != (command is Command.ON)
                     or self._retained_settings(state) != self._retained_settings(before)
@@ -738,4 +793,38 @@ class Client:
                 ) from None
             if not self._temperature_matches(after, temperature):
                 raise CommandRejected("Temperature readback or retained settings differ")
+            return after
+
+    async def set_fan(self, fan: Fan) -> DeviceState:
+        """One fan-only candidate group write retaining the live setpoint."""
+        if not self._allow_fan or not isinstance(fan, Fan):
+            raise UnsupportedCommand("Fan trial not permitted")
+        if self._power_lock.locked():
+            raise Busy("Another explicit mutation is in progress")
+        async with self._power_lock:
+            session = self._require_session()
+            before = await self._transaction(session, Command.QUERY)
+            if not self._group_profile_supported(before) or before.target_temperature is None:
+                raise UnsupportedCommand("Fan trial precondition not satisfied")
+            target = before.target_temperature
+            try:
+                await self._transaction(
+                    session,
+                    Command.GROUP_SET,
+                    preflight=before,
+                    requested_target=target,
+                    requested_fan=fan,
+                )
+            except CommandRejected:
+                try:
+                    await self._transaction(session, Command.QUERY)
+                except SessionError:
+                    pass
+                raise
+            try:
+                after = await self._transaction(session, Command.QUERY)
+            except SessionError:
+                raise UncertainResult("Fan readback unavailable; command not replayed") from None
+            if not self._fan_matches(after, target, fan):
+                raise CommandRejected("Fan readback or retained settings differ")
             return after

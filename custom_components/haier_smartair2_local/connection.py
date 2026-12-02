@@ -39,6 +39,7 @@ class Endpoint:
     lan_confirmed: bool = False
     power_trial_confirmed: bool = False
     temperature_trial_confirmed: bool = False
+    fan_trial_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -71,7 +72,10 @@ class Endpoint:
         temperature = data.get(const.CONF_TEMPERATURE_TRIAL) is True
         if temperature and not power:
             raise InvalidConfiguration("temperature_requires_power_trial")
-        return cls(str(address), identity, lan, power, temperature)
+        fan = data.get(const.CONF_FAN_TRIAL) is True
+        if fan and not temperature:
+            raise InvalidConfiguration("fan_requires_temperature_trial")
+        return cls(str(address), identity, lan, power, temperature, fan)
 
     def data(self) -> dict[str, str | bool]:
         data: dict[str, str | bool] = {
@@ -85,6 +89,8 @@ class Endpoint:
             data[const.CONF_POWER_TRIAL] = True
         if self.temperature_trial_confirmed:
             data[const.CONF_TEMPERATURE_TRIAL] = True
+        if self.fan_trial_confirmed:
+            data[const.CONF_FAN_TRIAL] = True
         return data
 
 
@@ -139,6 +145,7 @@ def build_client(endpoint: Endpoint) -> Client:
             allow_power_commands=True,
             hardware_power_trial=True,
             allow_temperature_trial=checked.temperature_trial_confirmed,
+            allow_fan_trial=checked.fan_trial_confirmed,
         )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
@@ -149,7 +156,12 @@ async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
     client: Client | None = None
     try:
         client = build_client(
-            replace(endpoint, power_trial_confirmed=False, temperature_trial_confirmed=False)
+            replace(
+                endpoint,
+                power_trial_confirmed=False,
+                temperature_trial_confirmed=False,
+                fan_trial_confirmed=False,
+            )
         )
         await client.start()
         snapshot = await client.wait_ready(const.PROBE_TIMEOUT)

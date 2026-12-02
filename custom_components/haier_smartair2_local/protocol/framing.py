@@ -8,7 +8,15 @@ A new connection starts with an empty decoder. No network I/O occurs here.
 import re
 
 from .errors import IdentityError, ProtocolError, UnsupportedCommand
-from .models import TEMPERATURE_MIN_C, TEMPERATURE_RANGE_C, Command, Direction, Frame, FrameType
+from .models import (
+    TEMPERATURE_MIN_C,
+    TEMPERATURE_RANGE_C,
+    Command,
+    Direction,
+    Fan,
+    Frame,
+    FrameType,
+)
 
 ENVELOPE_SIZE = 80
 SHORT_INNER = 13
@@ -54,7 +62,12 @@ def _validate_header(header: bytes, direction: Direction) -> int:
 
 
 def decode_frame(
-    data: bytes, identity: str, direction: Direction, *, allow_temperature_trial: bool = False
+    data: bytes,
+    identity: str,
+    direction: Direction,
+    *,
+    allow_temperature_trial: bool = False,
+    allow_fan_trial: bool = False,
 ) -> Frame:
     """Validate a complete single frame, without guessing other dialects."""
     if not isinstance(direction, Direction):
@@ -112,11 +125,16 @@ def decode_frame(
                 raise ProtocolError("Invalid short request length")
         elif (
             command is Command.GROUP_SET
-            and allow_temperature_trial is True
+            and (allow_temperature_trial is True or allow_fan_trial is True)
             and inner_length == STATUS_INNER
             and inner[4:9] == bytes(5)
             and inner[12:22] == bytes(10)
-            and inner[22:34] == bytes.fromhex("0002 0001 0003 0001 0000 0000")
+            and inner[22:24] == bytes.fromhex("0002")
+            and (
+                (allow_temperature_trial is True and inner[24:26] == b"\x00\x01")
+                or (allow_fan_trial is True and inner[24] == 0 and inner[25] in range(4))
+            )
+            and inner[26:34] == bytes.fromhex("0003 0001 0000 0000")
             and inner[34] == 0
             and inner[35] + TEMPERATURE_MIN_C in TEMPERATURE_RANGE_C
         ):
@@ -157,6 +175,17 @@ def encode_temperature_trial(identity: str, sequence: int, temperature: int) -> 
     No telemetry, dynamic bit 0x10, extra feature or unknown status word copied.
     The client must validate the live precondition before calling this encoder.
     """
+    return _encode_group_trial(identity, sequence, temperature, Fan.MEDIUM)
+
+
+def encode_fan_trial(identity: str, sequence: int, temperature: int, fan: Fan) -> bytes:
+    """Fixed HEAT/ON/both-swing mask with a validated retained setpoint."""
+    return _encode_group_trial(identity, sequence, temperature, fan)
+
+
+def _encode_group_trial(identity: str, sequence: int, temperature: int, fan: Fan) -> bytes:
+    if not isinstance(fan, Fan):
+        raise UnsupportedCommand("Unknown fan setting")
     if type(temperature) is not int or temperature not in TEMPERATURE_RANGE_C:
         raise UnsupportedCommand("Only integer setpoints 16–30 °C are in the trial")
     if type(sequence) is not int or not 0 <= sequence <= 255:
@@ -167,6 +196,7 @@ def encode_temperature_trial(identity: str, sequence: int, temperature: int) -> 
     inner[9] = FrameType.REQUEST
     inner[10:12] = Command.GROUP_SET.to_bytes(2, "big")
     inner[22:34] = bytes.fromhex("0002 0001 0003 0001 0000 0000")
+    inner[25] = fan.value
     inner[35] = temperature - TEMPERATURE_MIN_C
     inner[-1] = checksum(bytes(inner[:-1]))
     envelope = bytearray(ENVELOPE_SIZE)
@@ -186,12 +216,14 @@ class StreamDecoder:
         direction: Direction = Direction.RESPONSE,
         *,
         allow_temperature_trial: bool = False,
+        allow_fan_trial: bool = False,
     ) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
             raise ProtocolError("Unknown direction")
         self._direction = direction
         self._allow_temperature_trial = allow_temperature_trial is True
+        self._allow_fan_trial = allow_fan_trial is True
         self._buffer = bytearray()
         self._failed = False
 
@@ -225,6 +257,7 @@ class StreamDecoder:
                         self._identity,
                         self._direction,
                         allow_temperature_trial=self._allow_temperature_trial,
+                        allow_fan_trial=self._allow_fan_trial,
                     )
                 )
                 offset += total

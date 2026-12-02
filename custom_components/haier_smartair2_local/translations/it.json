@@ -20,18 +20,20 @@
         }
       },
       "reconfigure": {
-        "title": "Configura il collaudo ON/OFF e temperatura",
+        "title": "Configura il collaudo ON/OFF, temperatura e ventola",
         "description": "Identità e profilo rimangono invariati. Abilita esplicitamente le funzioni sperimentali desiderate solo per il collaudo manuale.",
         "data": {
           "host": "Nuovo indirizzo IPv4",
           "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura",
           "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF",
-          "confirm_extended_temperature_trial": "Abilita collaudo temperatura esteso (16–30 °C)"
+          "confirm_extended_temperature_trial": "Abilita collaudo temperatura esteso (16–30 °C)",
+          "confirm_fan_trial": "Abilita collaudo sperimentale ventola"
         },
         "data_description": {
           "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
-          "confirm_power_trial": "Autorizzo accensione e spegnimento da Home Assistant; le altre impostazioni non saranno modificabili salvo esplicita conferma del collaudo temperatura.",
-          "confirm_extended_temperature_trial": "Autorizzo esclusivamente 16–30 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni."
+          "confirm_power_trial": "Autorizzo accensione e spegnimento da Home Assistant; le altre impostazioni restano non modificabili salvo conferma separata.",
+          "confirm_extended_temperature_trial": "Autorizzo esclusivamente 16–30 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni.",
+          "confirm_fan_trial": "Autorizzo la variazione della sola velocità ventola (alta, media, bassa, auto) in riscaldamento, con climatizzatore acceso ed entrambe le oscillazioni attive. Il setpoint rimane invariato. Ripristina la ventola media per modificare la temperatura."
         }
       }
     },
@@ -44,7 +46,8 @@
       "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine.",
       "legacy_integration_active": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo.",
       "power_trial_existing_session": "Prima configura e verifica il dispositivo in sola lettura, senza cambiare indirizzo.",
-      "temperature_requires_power_trial": "Abilita anche il collaudo ON/OFF."
+      "temperature_requires_power_trial": "Abilita anche il collaudo ON/OFF.",
+      "fan_requires_temperature_trial": "Abilita anche il collaudo temperatura."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -84,6 +87,12 @@
     },
     "temperature_trial_failed": {
       "message": "Temperatura non confermata o impostazioni differenti. Controlla lo stato reale; non verrà ritentato automaticamente."
+    },
+    "fan_requires_temperature_trial": {
+      "message": "Abilita anche il collaudo temperatura."
+    },
+    "fan_trial_failed": {
+      "message": "Ventola non confermata o impostazioni differenti. Controlla lo stato reale; non verrà ritentato automaticamente."
     }
   }
 }

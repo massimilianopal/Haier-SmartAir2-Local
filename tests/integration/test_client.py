@@ -9,6 +9,7 @@ from custom_components.haier_smartair2_local.protocol import (
     Client,
     Command,
     CommandRejected,
+    Fan,
     NotReady,
     SessionError,
     Timing,
@@ -53,7 +54,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.sim.stop()
         await asyncio.sleep(0)
 
-    def client(self, *, power=False, trial=False, temperature_trial=False, **options):
+    def client(
+        self, *, power=False, trial=False, temperature_trial=False, fan_trial=False, **options
+    ):
         client = Client(
             "127.0.0.1",
             IDENTITY,
@@ -61,6 +64,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             allow_power_commands=power,
             hardware_power_trial=trial,
             allow_temperature_trial=temperature_trial,
+            allow_fan_trial=fan_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -292,6 +296,133 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await until(lambda: client._power_lock.locked())
         with self.assertRaises(Busy):
             await client.set_power(False)
+        await pending
+        self.assertTrue(self.sim.power)
+
+    async def ready_fan(self):
+        self.sim.power = True
+        return await self.ready(
+            power=True,
+            trial=True,
+            temperature_trial=True,
+            fan_trial=True,
+            heartbeat=2,
+            stale_after=3,
+        )
+
+    async def test_fan_trial_requires_new_consent(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_fan_trial=True)
+        client = await self.ready_temperature()
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_fan(Fan.HIGH)
+        self.assertFalse(client.fan_control_available)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_fan_trial_exact_mask_and_readback(self):
+        client = await self.ready_fan()
+        self.sim.flags_extra = 0x10
+        self.sim.target = 25
+        for fan in (Fan.HIGH, Fan.AUTO, Fan.LOW, Fan.MEDIUM):
+            actual = await client.set_fan(fan)
+            self.assertEqual(actual.fan, fan)
+            self.assertEqual(actual.target_temperature, 25)
+            self.assertEqual(actual.airflow_word, 3)
+            self.assertTrue(actual.power)
+            self.assertTrue(client.fan_control_available)
+            self.assertEqual(client.temperature_control_available, fan is Fan.MEDIUM)
+            self.assertEqual(
+                self.sim.group_frames[-1][24:36], bytes((0, fan, 0, 3, 0, 1, 0, 0, 0, 0, 0, 9))
+            )
+        self.assertEqual(
+            [cmd for cmd, _ in self.sim.requests],
+            [Command.QUERY] + [Command.QUERY, Command.GROUP_SET, Command.QUERY] * 4,
+        )
+        await client.set_fan(Fan.MEDIUM)
+        for invalid in (0, True, 4, "high", None):
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_fan(invalid)
+        self.assertEqual(len(self.sim.group_frames), 4)
+
+    async def test_fan_trial_preflight_blocks_other_settings(self):
+        client = await self.ready_fan()
+        for attr, value in (
+            ("power", False),
+            ("mode", 1),
+            ("fan", 4),
+            ("swing", 1),
+            ("extra", 1),
+            ("word11", 1),
+            ("flags_extra", 8),
+            ("target", 31),
+        ):
+            original = getattr(self.sim, attr)
+            setattr(self.sim, attr, value)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_fan(Fan.HIGH)
+            self.assertFalse(client.fan_control_available)
+            setattr(self.sim, attr, original)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_fan_trial_rejection_or_collateral_change(self):
+        client = await self.ready_fan()
+        self.sim.reject_fan = True
+        with self.assertRaises(CommandRejected):
+            await client.set_fan(Fan.HIGH)
+        self.sim.reject_fan = False
+        self.sim.change_swing_on_temperature = True
+        with self.assertRaises(CommandRejected):
+            await client.set_fan(Fan.HIGH)
+        self.assertEqual(len(self.sim.group_frames), 2)
+        self.assertFalse(client.fan_control_available)
+
+    async def test_fan_trial_uncertain_reply_no_replay(self):
+        client = await self.ready_fan()
+
+        def fail_reply():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_reply
+        with self.assertRaises(UncertainResult):
+            await client.set_fan(Fan.HIGH)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_fan_trial_postflight_timeout_no_replay(self):
+        client = await self.ready_fan()
+
+        def fail_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.fan == Fan.HIGH:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_readback
+        with self.assertRaises(UncertainResult):
+            await client.set_fan(Fan.HIGH)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_fan_trial_postflight_mismatch(self):
+        client = await self.ready_fan()
+
+        def change_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.fan == Fan.HIGH:
+                self.sim.target = 24
+
+        self.sim.before_reply = change_readback
+        with self.assertRaises(CommandRejected):
+            await client.set_fan(Fan.HIGH)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_fan_power_temperature_share_mutation_lock(self):
+        client = await self.ready_fan()
+        self.sim.delay = 0.02
+        pending = asyncio.create_task(client.set_fan(Fan.HIGH))
+        await until(lambda: client._power_lock.locked())
+        with self.assertRaises(Busy):
+            await client.set_power(False)
+        with self.assertRaises(Busy):
+            await client.set_target_temperature(24)
+        with self.assertRaises(Busy):
+            await client.set_fan(Fan.LOW)
         await pending
         self.assertTrue(self.sim.power)
 

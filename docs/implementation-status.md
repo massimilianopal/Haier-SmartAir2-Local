@@ -42,3 +42,10 @@ Added `custom_components/haier_smartair2_local` manifest, config/reconfigure flo
 ## Remaining gates
 
 These results validate the offline/reference simulator stage, not an actual appliance or all future command paths. HACS publication validation and brand assets remain deferred until distribution approval. Hardware gate [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5) remains open: separately approve a bounded read-only test window with backed-up current installation and the old integration disabled; subsequently validate the individual write candidates and safety invariants and run resource/stability/rollback checks. The non-loopback guard and disabled setters remain in place. No normal group write path, public release, or production installation.
+
+
+## Dev.7 fan trial
+
+Dev.6 hardware endpoint validation: owner confirmed 25→30→16→23 °C with exactly one group write each, matching correlated replies and independent readback. Only offset 35 changed in each command response. No lost TCP bytes or checksum failures; dynamic bit 0x10 remains telemetry. See private hardware issue #5 for sanitized detailed evidence.
+
+Dev.7 adds distinct fan consent; requires the existing power and extended-temperature trials. On HEAT/ON/both oscillations, known fan, setpoint 16–30, ordinary known flags and zero extra words only, construct a fixed-mask group command with the current preflight setpoint and requested fan 0/1/2/3. Recheck preflight immediately before write; confirm correlated reply and independent readback. Never copy dynamic bit 0x10, retry or allow concurrent mutations. Existing temperature and power gates are unchanged: restore medium to adjust temperature; high/auto inhibit HA power control (use remote if needed). No physical fan write validation yet; simulator tests only. Separate preview distribution after successful CI.
