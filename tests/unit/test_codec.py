@@ -20,6 +20,7 @@ from custom_components.haier_smartair2_local.protocol.framing import (
     MAX_CHUNK,
     encode_temperature_trial,
     encode_fan_trial,
+    encode_swing_trial,
     normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
@@ -101,6 +102,50 @@ class FramingTests(unittest.TestCase):
         for invalid in (0, True, 4, "high", None):
             with self.assertRaises(UnsupportedCommand):
                 encode_fan_trial(IDENTITY, 42, 23, invalid)
+
+    def test_swing_trial_exact_mask_and_gate(self):
+        for target in range(16, 31):
+            for fan in Fan:
+                for swing in range(4):
+                    packet = encode_swing_trial(IDENTITY, 42, target, fan, swing)
+                    expected = bytes.fromhex("ffff22000000000000014d5f00000000000000000000000200")
+                    expected += bytes((fan.value, 0, swing)) + bytes.fromhex("000100000000")
+                    expected += bytes((0, target - 16, 0xD2 + fan.value + swing + target - 16))
+                    self.assertEqual(packet[80:], expected)
+                    self.assertEqual(
+                        decode_frame(
+                            packet, IDENTITY, Direction.REQUEST, allow_swing_trial=True
+                        ).command,
+                        Command.GROUP_SET,
+                    )
+                    if swing != 3:
+                        with self.assertRaises(UnsupportedCommand):
+                            decode_frame(packet, IDENTITY, Direction.REQUEST, allow_fan_trial=True)
+        packet = encode_swing_trial(IDENTITY, 42, 23, Fan.HIGH, 0)
+        for offset, value in (
+            (84, 1),
+            (92, 1),
+            (102, 1),
+            (104, 1),
+            (105, 4),
+            (106, 1),
+            (107, 4),
+            (109, 0x11),
+            (111, 1),
+            (113, 1),
+            (114, 1),
+            (115, 15),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                decode_frame(
+                    changed(packet, offset, value, repair_checksum=True),
+                    IDENTITY,
+                    Direction.REQUEST,
+                    allow_swing_trial=True,
+                )
+        for invalid in (False, True, -1, 4, "both", None):
+            with self.assertRaises(UnsupportedCommand):
+                encode_swing_trial(IDENTITY, 42, 23, Fan.HIGH, invalid)
 
     def test_group_and_other_commands_are_unavailable(self):
         for command in (

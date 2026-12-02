@@ -41,6 +41,7 @@ class Endpoint:
     temperature_trial_confirmed: bool = False
     fan_trial_confirmed: bool = False
     combined_trial_confirmed: bool = False
+    swing_trial_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -79,7 +80,10 @@ class Endpoint:
         combined = data.get(const.CONF_COMBINED_TRIAL) is True
         if combined and not fan:
             raise InvalidConfiguration("combined_requires_fan_trial")
-        return cls(str(address), identity, lan, power, temperature, fan, combined)
+        swing = data.get(const.CONF_SWING_TRIAL) is True
+        if swing and not combined:
+            raise InvalidConfiguration("swing_requires_combined_trial")
+        return cls(str(address), identity, lan, power, temperature, fan, combined, swing)
 
     def data(self) -> dict[str, str | bool]:
         data: dict[str, str | bool] = {
@@ -97,6 +101,8 @@ class Endpoint:
             data[const.CONF_FAN_TRIAL] = True
         if self.combined_trial_confirmed:
             data[const.CONF_COMBINED_TRIAL] = True
+        if self.swing_trial_confirmed:
+            data[const.CONF_SWING_TRIAL] = True
         return data
 
 
@@ -153,6 +159,7 @@ def build_client(endpoint: Endpoint) -> Client:
             allow_temperature_trial=checked.temperature_trial_confirmed,
             allow_fan_trial=checked.fan_trial_confirmed,
             allow_combined_trial=checked.combined_trial_confirmed,
+            allow_swing_trial=checked.swing_trial_confirmed,
         )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
@@ -169,6 +176,7 @@ async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
                 temperature_trial_confirmed=False,
                 fan_trial_confirmed=False,
                 combined_trial_confirmed=False,
+                swing_trial_confirmed=False,
             )
         )
         await client.start()

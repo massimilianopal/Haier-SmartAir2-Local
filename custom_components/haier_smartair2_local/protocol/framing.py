@@ -68,6 +68,7 @@ def decode_frame(
     *,
     allow_temperature_trial: bool = False,
     allow_fan_trial: bool = False,
+    allow_swing_trial: bool = False,
 ) -> Frame:
     """Validate a complete single frame, without guessing other dialects."""
     if not isinstance(direction, Direction):
@@ -125,16 +126,28 @@ def decode_frame(
                 raise ProtocolError("Invalid short request length")
         elif (
             command is Command.GROUP_SET
-            and (allow_temperature_trial is True or allow_fan_trial is True)
+            and (
+                allow_temperature_trial is True
+                or allow_fan_trial is True
+                or allow_swing_trial is True
+            )
             and inner_length == STATUS_INNER
             and inner[4:9] == bytes(5)
             and inner[12:22] == bytes(10)
             and inner[22:24] == bytes.fromhex("0002")
             and (
                 (allow_temperature_trial is True and inner[24:26] == b"\x00\x01")
-                or (allow_fan_trial is True and inner[24] == 0 and inner[25] in range(4))
+                or (
+                    (allow_fan_trial is True or allow_swing_trial is True)
+                    and inner[24] == 0
+                    and inner[25] in range(4)
+                )
             )
-            and inner[26:34] == bytes.fromhex("0003 0001 0000 0000")
+            and (
+                inner[26:28] == b"\x00\x03"
+                or (allow_swing_trial is True and inner[26] == 0 and inner[27] in range(4))
+            )
+            and inner[28:34] == bytes.fromhex("0001 0000 0000")
             and inner[34] == 0
             and inner[35] + TEMPERATURE_MIN_C in TEMPERATURE_RANGE_C
         ):
@@ -183,7 +196,18 @@ def encode_fan_trial(identity: str, sequence: int, temperature: int, fan: Fan) -
     return _encode_group_trial(identity, sequence, temperature, fan)
 
 
-def _encode_group_trial(identity: str, sequence: int, temperature: int, fan: Fan) -> bytes:
+def encode_swing_trial(
+    identity: str, sequence: int, temperature: int, fan: Fan, swing: int
+) -> bytes:
+    """Known oscillation bits only; no fixed vane-angle or extra-feature writes."""
+    return _encode_group_trial(identity, sequence, temperature, fan, swing)
+
+
+def _encode_group_trial(
+    identity: str, sequence: int, temperature: int, fan: Fan, swing: int = 3
+) -> bytes:
+    if type(swing) is not int or swing not in range(4):
+        raise UnsupportedCommand("Unknown oscillation setting")
     if not isinstance(fan, Fan):
         raise UnsupportedCommand("Unknown fan setting")
     if type(temperature) is not int or temperature not in TEMPERATURE_RANGE_C:
@@ -197,6 +221,7 @@ def _encode_group_trial(identity: str, sequence: int, temperature: int, fan: Fan
     inner[10:12] = Command.GROUP_SET.to_bytes(2, "big")
     inner[22:34] = bytes.fromhex("0002 0001 0003 0001 0000 0000")
     inner[25] = fan.value
+    inner[27] = swing
     inner[35] = temperature - TEMPERATURE_MIN_C
     inner[-1] = checksum(bytes(inner[:-1]))
     envelope = bytearray(ENVELOPE_SIZE)
@@ -217,6 +242,7 @@ class StreamDecoder:
         *,
         allow_temperature_trial: bool = False,
         allow_fan_trial: bool = False,
+        allow_swing_trial: bool = False,
     ) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
@@ -224,6 +250,7 @@ class StreamDecoder:
         self._direction = direction
         self._allow_temperature_trial = allow_temperature_trial is True
         self._allow_fan_trial = allow_fan_trial is True
+        self._allow_swing_trial = allow_swing_trial is True
         self._buffer = bytearray()
         self._failed = False
 
@@ -258,6 +285,7 @@ class StreamDecoder:
                         self._direction,
                         allow_temperature_trial=self._allow_temperature_trial,
                         allow_fan_trial=self._allow_fan_trial,
+                        allow_swing_trial=self._allow_swing_trial,
                     )
                 )
                 offset += total

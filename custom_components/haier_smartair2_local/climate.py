@@ -18,6 +18,8 @@ from .protocol.models import TEMPERATURE_MAX_C, TEMPERATURE_MIN_C, TEMPERATURE_R
 
 # SMART semantics are unresolved; do not make up an HA AUTO mapping.
 _FAN_MODES = {fan.name.lower(): fan for fan in Fan}
+_SWING_MODES = {"off": 0, "vertical": 1, "horizontal": 2, "both": 3}
+_SWING_NAMES = {word: name for name, word in _SWING_MODES.items()}
 _REPORTED_MODES = {
     Mode.HEAT: HVACMode.HEAT,
     Mode.COOL: HVACMode.COOL,
@@ -107,6 +109,23 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         return state.fan.name.lower() if state is not None and state.fan is not None else None
 
     @property
+    def _swing_enabled(self) -> bool:
+        return (
+            self._endpoint.swing_trial_confirmed
+            and self.available
+            and self.coordinator.client.swing_control_available
+        )
+
+    @property
+    def swing_modes(self) -> list[str] | None:
+        return list(_SWING_MODES) if self._swing_enabled else None
+
+    @property
+    def swing_mode(self) -> str | None:
+        state = self._reported
+        return _SWING_NAMES.get(state.airflow_word) if state is not None else None
+
+    @property
     def min_temp(self) -> float:
         return (
             float(TEMPERATURE_MIN_C)
@@ -135,6 +154,8 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             features |= ClimateEntityFeature.TARGET_TEMPERATURE
         if self._fan_enabled:
             features |= ClimateEntityFeature.FAN_MODE
+        if self._swing_enabled:
+            features |= ClimateEntityFeature.SWING_MODE
         return features
 
     @property
@@ -165,7 +186,10 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         # Report them separately without pretending that those controls work.
         return {
             "read_only": not (
-                self._power_enabled or self._temperature_enabled or self._fan_enabled
+                self._power_enabled
+                or self._temperature_enabled
+                or self._fan_enabled
+                or self._swing_enabled
             ),
             "power_only_trial": self._endpoint.power_trial_confirmed
             and not self._endpoint.temperature_trial_confirmed,
@@ -173,6 +197,8 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             "temperature_control_available": self._temperature_enabled,
             "fan_trial": self._endpoint.fan_trial_confirmed,
             "combined_controls_trial": self._endpoint.combined_trial_confirmed,
+            "swing_trial": self._endpoint.swing_trial_confirmed,
+            "swing_control_available": self._swing_enabled,
             "fan_control_available": self._fan_enabled,
             "reported_target_temperature_c": state.target_temperature,
             "reported_mode": state.mode.name.lower() if state.mode is not None else None,
@@ -265,7 +291,19 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             ) from None
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
-        self._reject()
+        if not self._swing_enabled or swing_mode not in _SWING_MODES:
+            self._reject()
+        try:
+            check_legacy_disabled(self.hass, self._endpoint)
+            await self.coordinator.client.set_swing(_SWING_MODES[swing_mode])
+        except InvalidConfiguration as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key=err.key
+            ) from None
+        except (SessionError, UnsupportedCommand):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="swing_trial_failed"
+            ) from None
 
     async def async_set_swing_horizontal_mode(self, swing_horizontal_mode: str) -> None:
         self._reject()

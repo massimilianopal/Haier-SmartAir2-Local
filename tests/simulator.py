@@ -36,6 +36,7 @@ class Simulator:
         self.change_swing_on_temperature = False
         self.reject_temperature = False
         self.reject_fan = False
+        self.reject_swing = False
         self.group_frames = []
         self.delay = 0
         self.fragment = False
@@ -91,7 +92,11 @@ class Simulator:
 
     async def _handle(self, reader, writer):
         decoder = StreamDecoder(
-            self.identity, Direction.REQUEST, allow_temperature_trial=True, allow_fan_trial=True
+            self.identity,
+            Direction.REQUEST,
+            allow_temperature_trial=True,
+            allow_fan_trial=True,
+            allow_swing_trial=True,
         )
         try:
             if self.startup_report:
@@ -127,6 +132,8 @@ class Simulator:
                         self.group_frames.append(frame.inner)
                         if not self.reject_fan:
                             self.fan = frame.inner[25]
+                        if not self.reject_swing:
+                            self.swing = frame.inner[27]
                         if not self.reject_temperature:
                             self.target = frame.inner[35] + 16
                             if self.change_swing_on_temperature:

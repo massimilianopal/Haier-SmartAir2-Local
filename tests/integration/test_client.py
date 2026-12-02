@@ -62,6 +62,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         temperature_trial=False,
         fan_trial=False,
         combined_trial=False,
+        swing_trial=False,
         **options,
     ):
         client = Client(
@@ -73,6 +74,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             allow_temperature_trial=temperature_trial,
             allow_fan_trial=fan_trial,
             allow_combined_trial=combined_trial,
+            allow_swing_trial=swing_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -540,6 +542,176 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UncertainResult):
             await client.set_target_temperature(24)
         self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def ready_swing(self):
+        self.sim.power = True
+        return await self.ready(
+            power=True,
+            trial=True,
+            temperature_trial=True,
+            fan_trial=True,
+            combined_trial=True,
+            swing_trial=True,
+            heartbeat=2,
+            stale_after=3,
+        )
+
+    async def test_swing_requires_explicit_new_consent(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_swing_trial=True)
+        client = await self.ready_fan(combined=True)
+        self.assertFalse(client.swing_control_available)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_swing(1)
+        self.assertFalse(self.sim.group_frames)
+        self.sim.swing = 1
+        await client.query()
+        self.assertFalse(client.temperature_control_available)
+        self.assertFalse(client.fan_control_available)
+
+    async def test_swing_trial_retains_other_controls(self):
+        client = await self.ready_swing()
+        self.sim.flags_extra = 0x10
+        self.sim.fan = Fan.HIGH
+        self.sim.target = 25
+        for swing in (1, 2, 0, 3):
+            actual = await client.set_swing(swing)
+            self.assertEqual(
+                (actual.airflow_word, actual.fan, actual.target_temperature, actual.power),
+                (swing, Fan.HIGH, 25, True),
+            )
+            self.assertEqual(
+                self.sim.group_frames[-1][24:36], bytes((0, 0, 0, swing, 0, 1, 0, 0, 0, 0, 0, 9))
+            )
+            self.assertTrue(client.swing_control_available)
+            self.assertTrue(client.temperature_control_available)
+            self.assertTrue(client.fan_control_available)
+            self.assertTrue(client.power_control_available)
+            count = len(self.sim.group_frames)
+            await client.set_swing(swing)
+            self.assertEqual(len(self.sim.group_frames), count)
+            actual = await client.set_target_temperature(24)
+            self.assertEqual(
+                (actual.airflow_word, actual.fan, actual.target_temperature), (swing, Fan.HIGH, 24)
+            )
+            actual = await client.set_fan(Fan.AUTO)
+            self.assertEqual(
+                (actual.airflow_word, actual.fan, actual.target_temperature), (swing, Fan.AUTO, 24)
+            )
+            off = await client.set_power(False)
+            self.assertEqual(
+                (off.airflow_word, off.fan, off.target_temperature, off.power),
+                (swing, Fan.AUTO, 24, False),
+            )
+            self.assertTrue(client.power_control_available)
+            self.assertFalse(client.swing_control_available)
+            on = await client.set_power(True)
+            self.assertEqual(
+                (on.airflow_word, on.fan, on.target_temperature, on.power),
+                (swing, Fan.AUTO, 24, True),
+            )
+            await client.set_fan(Fan.HIGH)
+            await client.set_target_temperature(25)
+        for invalid in (-1, 4, True, False, "both", None):
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_swing(invalid)
+
+    async def test_swing_preflight_rejects_bad_profile(self):
+        client = await self.ready_swing()
+        for attr, value in (
+            ("power", False),
+            ("mode", 1),
+            ("fan", 4),
+            ("swing", 4),
+            ("extra", 1),
+            ("word11", 1),
+            ("flags_extra", 8),
+            ("target", 31),
+        ):
+            original = getattr(self.sim, attr)
+            setattr(self.sim, attr, value)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_swing(1)
+            self.assertFalse(client.swing_control_available)
+            setattr(self.sim, attr, original)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_swing_rejection_and_collateral_change(self):
+        client = await self.ready_swing()
+        self.sim.reject_swing = True
+        with self.assertRaises(CommandRejected):
+            await client.set_swing(1)
+        self.sim.reject_swing = False
+
+        def collateral():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.fan = Fan.AUTO
+
+        self.sim.before_reply = collateral
+        with self.assertRaises(CommandRejected):
+            await client.set_swing(1)
+        self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def test_swing_postflight_mismatch(self):
+        client = await self.ready_swing()
+
+        def collateral():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.swing == 1:
+                self.sim.target = 24
+
+        self.sim.before_reply = collateral
+        with self.assertRaises(CommandRejected):
+            await client.set_swing(1)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_swing_uncertain_reply_no_replay(self):
+        client = await self.ready_swing()
+
+        def fail_reply():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_reply
+        with self.assertRaises(UncertainResult):
+            await client.set_swing(1)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_swing_postflight_timeout_no_replay(self):
+        client = await self.ready_swing()
+
+        def fail_reply():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.swing == 1:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_reply
+        with self.assertRaises(UncertainResult):
+            await client.set_swing(1)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_temperature_and_fan_verify_retained_swing(self):
+        client = await self.ready_swing()
+        await client.set_swing(1)
+        self.sim.change_swing_on_temperature = True
+        with self.assertRaises(CommandRejected):
+            await client.set_target_temperature(24)
+        with self.assertRaises(CommandRejected):
+            await client.set_fan(Fan.HIGH)
+        self.assertEqual(len(self.sim.group_frames), 3)
+
+    async def test_swing_shared_mutation_lock(self):
+        client = await self.ready_swing()
+        self.sim.delay = 0.02
+        pending = asyncio.create_task(client.set_swing(1))
+        await until(lambda: client._power_lock.locked())
+        with self.assertRaises(Busy):
+            await client.set_power(False)
+        with self.assertRaises(Busy):
+            await client.set_target_temperature(24)
+        with self.assertRaises(Busy):
+            await client.set_fan(Fan.HIGH)
+        with self.assertRaises(Busy):
+            await client.set_swing(2)
+        await pending
 
     async def test_diagnostics_lifecycle_and_idempotence(self):
         client = self.client()

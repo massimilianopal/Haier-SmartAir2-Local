@@ -56,6 +56,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         const.CONF_TEMPERATURE_TRIAL: False,
                         const.CONF_FAN_TRIAL: False,
                         const.CONF_COMBINED_TRIAL: False,
+                        const.CONF_SWING_TRIAL: False,
                     }
                 )
                 check_legacy_disabled(self.hass, endpoint)
@@ -103,6 +104,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         const.CONF_LAN_CONFIRMED: user_input.get(const.CONF_LAN_CONFIRMED, False),
                         const.CONF_POWER_TRIAL: user_input.get(const.CONF_POWER_TRIAL, False),
                         const.CONF_FAN_TRIAL: user_input.get(const.CONF_FAN_TRIAL, False),
+                        const.CONF_SWING_TRIAL: user_input.get(const.CONF_SWING_TRIAL, False),
                         const.CONF_COMBINED_TRIAL: user_input.get(const.CONF_COMBINED_TRIAL, False),
                         const.CONF_TEMPERATURE_TRIAL: user_input.get(
                             const.CONF_TEMPERATURE_TRIAL, False
@@ -138,6 +140,8 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                             data[const.CONF_FAN_TRIAL] = endpoint.fan_trial_confirmed
                         if const.CONF_COMBINED_TRIAL in entry.data:
                             data[const.CONF_COMBINED_TRIAL] = endpoint.combined_trial_confirmed
+                        if const.CONF_SWING_TRIAL in entry.data:
+                            data[const.CONF_SWING_TRIAL] = endpoint.swing_trial_confirmed
                         return self.async_update_reload_and_abort(
                             entry,
                             data=data,
@@ -185,6 +189,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         probatio.Optional(const.CONF_TEMPERATURE_TRIAL, default=False): bool,
                         probatio.Optional(const.CONF_FAN_TRIAL, default=False): bool,
                         probatio.Optional(const.CONF_COMBINED_TRIAL, default=False): bool,
+                        probatio.Optional(const.CONF_SWING_TRIAL, default=False): bool,
                     }
                 ),
                 user_input or {CONF_HOST: entry.data[CONF_HOST]},

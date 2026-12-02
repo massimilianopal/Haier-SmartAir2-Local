@@ -28,14 +28,16 @@
           "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF",
           "confirm_extended_temperature_trial": "Abilita collaudo temperatura esteso (16–30 °C)",
           "confirm_fan_trial": "Abilita collaudo sperimentale ventola",
-          "confirm_combined_controls_trial": "Abilita collaudo combinato temperatura e ON/OFF con tutte le velocità"
+          "confirm_combined_controls_trial": "Abilita collaudo combinato temperatura e ON/OFF con tutte le velocità",
+          "confirm_swing_trial": "Abilita collaudo sperimentale oscillazioni"
         },
         "data_description": {
           "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
           "confirm_power_trial": "Autorizzo accensione e spegnimento da Home Assistant; le altre impostazioni restano non modificabili salvo conferma separata.",
           "confirm_extended_temperature_trial": "Autorizzo esclusivamente 16–30 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni.",
           "confirm_fan_trial": "Autorizzo la variazione della sola velocità ventola (alta, media, bassa, auto) in riscaldamento, con climatizzatore acceso ed entrambe le oscillazioni attive. Il setpoint rimane invariato. Senza il collaudo combinato, ripristina la ventola media per modificare la temperatura.",
-          "confirm_combined_controls_trial": "Autorizzo temperatura e ON/OFF con tutte le velocità note in riscaldamento e con entrambe le oscillazioni attive. Il comando temperatura conserva la ventola e viceversa. Nessuna modalità aggiuntiva."
+          "confirm_combined_controls_trial": "Autorizzo temperatura e ON/OFF con tutte le velocità note in riscaldamento e con entrambe le oscillazioni attive. Il comando temperatura conserva la ventola e viceversa. Nessuna modalità aggiuntiva.",
+          "confirm_swing_trial": "Autorizzo i quattro stati di oscillazione (nessuna, verticale, orizzontale, entrambe) e il mantenimento dei relativi bit durante i cambi di ventola, temperatura e ON/OFF. In riscaldamento; temperatura, ventola e oscillazioni modificabili solo a climatizzatore acceso. Le posizioni fisse delle alette non sono note e potrebbero cambiare."
         }
       }
     },
@@ -50,7 +52,8 @@
       "power_trial_existing_session": "Prima configura e verifica il dispositivo in sola lettura, senza cambiare indirizzo.",
       "temperature_requires_power_trial": "Abilita anche il collaudo ON/OFF.",
       "fan_requires_temperature_trial": "Abilita anche il collaudo temperatura.",
-      "combined_requires_fan_trial": "Abilita anche il collaudo ventola."
+      "combined_requires_fan_trial": "Abilita anche il collaudo ventola.",
+      "swing_requires_combined_trial": "Abilita anche il collaudo combinato."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -99,6 +102,12 @@
     },
     "combined_requires_fan_trial": {
       "message": "Abilita anche il collaudo ventola."
+    },
+    "swing_requires_combined_trial": {
+      "message": "Abilita anche il collaudo combinato."
+    },
+    "swing_trial_failed": {
+      "message": "Oscillazione non confermata o impostazioni differenti. Controlla lo stato reale; non verrà ritentato automaticamente."
     }
   }
 }

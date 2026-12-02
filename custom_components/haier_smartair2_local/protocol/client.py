@@ -26,6 +26,7 @@ from .framing import (
     StreamDecoder,
     encode_request,
     encode_fan_trial,
+    encode_swing_trial,
     encode_temperature_trial,
     normalize_identity,
 )
@@ -116,6 +117,7 @@ class Client:
         allow_temperature_trial: bool = False,
         allow_fan_trial: bool = False,
         allow_combined_trial: bool = False,
+        allow_swing_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
@@ -150,6 +152,9 @@ class Client:
             raise UnsupportedCommand("Fan trial requires explicit temperature trial")
         if allow_combined_trial is True and allow_fan_trial is not True:
             raise UnsupportedCommand("Combined trial requires explicit fan trial")
+        if allow_swing_trial is True and allow_combined_trial is not True:
+            raise UnsupportedCommand("Swing trial requires explicit combined trial")
+        self._allow_swing = allow_swing_trial is True
         self._allow_combined = allow_combined_trial is True
         self._allow_fan = allow_fan_trial is True
         self._allow_temperature = allow_temperature_trial is True
@@ -258,22 +263,20 @@ class Client:
             and self._power_profile_supported(self._snapshot.state)
         )
 
-    @staticmethod
-    def _known_group_settings(state: DeviceState | None) -> bool:
+    def _known_group_settings(self, state: DeviceState | None) -> bool:
         return (
             state is not None
             and state.mode is Mode.HEAT
             and state.fan is not None
             and state.target_temperature in TEMPERATURE_RANGE_C
-            and state.airflow_word == 3
+            and (state.airflow_word == 3 or (self._allow_swing and state.airflow_word in range(4)))
             and not state.power_flags & ~0x11
             and state.extra_flags == 0
             and state.word11 == 0
         )
 
-    @staticmethod
-    def _group_profile_supported(state: DeviceState | None) -> bool:
-        return state is not None and state.power and Client._known_group_settings(state)
+    def _group_profile_supported(self, state: DeviceState | None) -> bool:
+        return state is not None and state.power and self._known_group_settings(state)
 
     def _temperature_profile_supported(self, state: DeviceState | None) -> bool:
         return (
@@ -282,19 +285,20 @@ class Client:
             and self._group_profile_supported(state)
         )
 
-    def _temperature_matches(self, state: DeviceState, target: int, fan: Fan) -> bool:
+    def _group_matches(self, state: DeviceState, target: int, fan: Fan, swing: int) -> bool:
         return (
-            self._temperature_profile_supported(state)
+            self._group_profile_supported(state)
             and state.target_temperature == target
             and state.fan is fan
+            and state.airflow_word == swing
         )
 
-    @staticmethod
-    def _fan_matches(state: DeviceState, target: int, fan: Fan) -> bool:
+    @property
+    def swing_control_available(self) -> bool:
         return (
-            Client._group_profile_supported(state)
-            and state.target_temperature == target
-            and state.fan is fan
+            self._allow_swing
+            and self._snapshot.available
+            and self._group_profile_supported(self._snapshot.state)
         )
 
     @property
@@ -588,6 +592,7 @@ class Client:
         preflight: DeviceState | None = None,
         requested_target: int | None = None,
         requested_fan: Fan | None = None,
+        requested_swing: int | None = None,
     ) -> DeviceState:
         if session.waiting >= self._timing.queue_limit:
             raise Busy("Request queue is full")
@@ -638,9 +643,23 @@ class Client:
                         or requested_target not in TEMPERATURE_RANGE_C
                         or before.target_temperature != preflight.target_temperature
                         or before.fan is not preflight.fan
+                        or before.airflow_word != preflight.airflow_word
+                        or (requested_fan is not None and requested_swing is not None)
                     ):
                         raise UnsupportedCommand("Group trial precondition not satisfied")
-                    if requested_fan is None:
+                    if requested_swing is not None:
+                        if (
+                            not self._allow_swing
+                            or type(requested_swing) is not int
+                            or requested_swing not in range(4)
+                            or not self._group_profile_supported(before)
+                            or not self._group_profile_supported(preflight)
+                            or requested_target != before.target_temperature
+                        ):
+                            raise UnsupportedCommand("Swing trial precondition not satisfied")
+                        if before.airflow_word == requested_swing:
+                            return before
+                    elif requested_fan is None:
                         if (
                             not self._allow_temperature
                             or not self._temperature_profile_supported(before)
@@ -669,13 +688,21 @@ class Client:
                     assert requested_target is not None
                     assert before is not None and before.fan is not None
                     outbound_fan = before.fan if requested_fan is None else requested_fan
-                    packet = (
-                        encode_temperature_trial(self._identity, sequence, requested_target)
-                        if requested_fan is None and outbound_fan is Fan.MEDIUM
-                        else encode_fan_trial(
+                    outbound_swing = (
+                        before.airflow_word if requested_swing is None else requested_swing
+                    )
+                    if requested_swing is not None or outbound_swing != 3:
+                        packet = encode_swing_trial(
+                            self._identity, sequence, requested_target, outbound_fan, outbound_swing
+                        )
+                    elif requested_fan is None and outbound_fan is Fan.MEDIUM:
+                        packet = encode_temperature_trial(
+                            self._identity, sequence, requested_target
+                        )
+                    else:
+                        packet = encode_fan_trial(
                             self._identity, sequence, requested_target, outbound_fan
                         )
-                    )
                 else:
                     packet = encode_request(self._identity, sequence, command)
                 pending = _Pending(sequence, loop.create_future())
@@ -705,12 +732,9 @@ class Client:
                     session.pending = None
                 if command is Command.GROUP_SET:
                     assert requested_target is not None
-                    matches = (
-                        self._temperature_matches(state, requested_target, outbound_fan)
-                        if requested_fan is None
-                        else self._fan_matches(state, requested_target, requested_fan)
-                    )
-                    if not matches:
+                    if not self._group_matches(
+                        state, requested_target, outbound_fan, outbound_swing
+                    ):
                         raise CommandRejected("Group command or retained settings differ")
                 elif before is not None and (
                     state.power != (command is Command.ON)
@@ -806,7 +830,7 @@ class Client:
                 raise UncertainResult(
                     "Temperature readback unavailable; command not replayed"
                 ) from None
-            if not self._temperature_matches(after, temperature, before.fan):
+            if not self._group_matches(after, temperature, before.fan, before.airflow_word):
                 raise CommandRejected("Temperature readback or retained settings differ")
             return after
 
@@ -840,6 +864,44 @@ class Client:
                 after = await self._transaction(session, Command.QUERY)
             except SessionError:
                 raise UncertainResult("Fan readback unavailable; command not replayed") from None
-            if not self._fan_matches(after, target, fan):
+            if not self._group_matches(after, target, fan, before.airflow_word):
                 raise CommandRejected("Fan readback or retained settings differ")
+            return after
+
+    async def set_swing(self, swing: int) -> DeviceState:
+        """Write one known oscillation mask, retaining the current fan and target."""
+        if not self._allow_swing or type(swing) is not int or swing not in range(4):
+            raise UnsupportedCommand("Swing trial not permitted")
+        if self._power_lock.locked():
+            raise Busy("Another explicit mutation is in progress")
+        async with self._power_lock:
+            session = self._require_session()
+            before = await self._transaction(session, Command.QUERY)
+            if (
+                not self._group_profile_supported(before)
+                or before.target_temperature is None
+                or before.fan is None
+            ):
+                raise UnsupportedCommand("Swing trial precondition not satisfied")
+            target, fan = before.target_temperature, before.fan
+            try:
+                await self._transaction(
+                    session,
+                    Command.GROUP_SET,
+                    preflight=before,
+                    requested_target=target,
+                    requested_swing=swing,
+                )
+            except CommandRejected:
+                try:
+                    await self._transaction(session, Command.QUERY)
+                except SessionError:
+                    pass
+                raise
+            try:
+                after = await self._transaction(session, Command.QUERY)
+            except SessionError:
+                raise UncertainResult("Swing readback unavailable; command not replayed") from None
+            if not self._group_matches(after, target, fan, swing):
+                raise CommandRejected("Swing readback or retained settings differ")
             return after

@@ -636,3 +636,73 @@ async def test_combined_controls_stable_and_separately_revocable(hass, simulator
         await call("set_temperature", temperature=24)
     await call("set_fan_mode", fan_mode="medium")
     assert hass.states.get(eid).attributes["temperature_control_available"] is True
+
+
+async def test_swing_modes_opt_in_and_keep_other_controls(hass, simulator):
+    simulator.power = True
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    controls = {
+        const.CONF_POWER_TRIAL: True,
+        const.CONF_TEMPERATURE_TRIAL: True,
+        const.CONF_FAN_TRIAL: True,
+    }
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_SWING_TRIAL: True}
+    )
+    assert result["errors"] == {"base": "swing_requires_combined_trial"}
+    controls[const.CONF_COMBINED_TRIAL] = True
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+
+    async def call(service, **data):
+        return await hass.services.async_call(
+            CLIMATE_DOMAIN, service, {"entity_id": eid, **data}, blocking=True
+        )
+
+    with pytest.raises(HomeAssistantError):
+        await call("set_swing_mode", swing_mode="vertical")
+    assert not simulator.group_frames
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_SWING_TRIAL: True}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    await hass.async_block_till_done()
+    assert entry.data[const.CONF_SWING_TRIAL] is True
+    assert entity_id(hass, entry) == eid
+    assert set(hass.states.get(eid).attributes["swing_modes"]) == {
+        "off",
+        "vertical",
+        "horizontal",
+        "both",
+    }
+    for mode, word in (("vertical", 1), ("horizontal", 2), ("off", 0), ("both", 3)):
+        await call("set_swing_mode", swing_mode=mode)
+        state = hass.states.get(eid)
+        assert state.attributes["swing_mode"] == mode
+        assert state.attributes["reported_vertical_oscillation"] == bool(word & 1)
+        assert state.attributes["reported_horizontal_oscillation"] == bool(word & 2)
+        assert state.attributes["temperature"] == 23
+        assert state.attributes["fan_mode"] == "medium"
+        assert state.attributes["hvac_modes"] == ["off", "heat"]
+        await call("set_temperature", temperature=24)
+        await call("set_fan_mode", fan_mode="high")
+        state = hass.states.get(eid)
+        assert state.attributes["swing_mode"] == mode
+        assert state.attributes["temperature"] == 24
+        assert state.attributes["fan_mode"] == "high"
+        await call("turn_off")
+        assert hass.states.get(eid).state == "off"
+        await call("turn_on")
+        assert hass.states.get(eid).attributes["swing_mode"] == mode
+        await call("set_temperature", temperature=23)
+        await call("set_fan_mode", fan_mode="medium")
+    with pytest.raises(HomeAssistantError):
+        await call("set_swing_mode", swing_mode="middle")
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+    assert not entry.data.get(const.CONF_SWING_TRIAL)
+    assert not hass.states.get(eid).attributes["swing_control_available"]
+    assert hass.states.get(eid).attributes["temperature_control_available"]
+    with pytest.raises(HomeAssistantError):
+        await call("set_swing_mode", swing_mode="vertical")
