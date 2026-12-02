@@ -118,9 +118,11 @@ class Client:
                     and port == 56800
                     and isinstance(address, IPv4Address)
                     and any(
-                        address in net and address not in (net.network_address, net.broadcast_address)
+                        address in net
+                        and address not in (net.network_address, net.broadcast_address)
                         for net in (
-                            IPv4Network("10.0.0.0/8"), IPv4Network("172.16.0.0/12"),
+                            IPv4Network("10.0.0.0/8"),
+                            IPv4Network("172.16.0.0/12"),
                             IPv4Network("192.168.0.0/16"),
                         )
                     )
@@ -216,13 +218,20 @@ class Client:
 
     @staticmethod
     def _retained_settings(state: DeviceState) -> tuple[int | None, ...]:
-        return (state.raw_mode, state.raw_fan, state.target_temperature,
-                state.airflow_word, state.extra_flags, state.power_flags & ~0x11)
+        return (
+            state.raw_mode,
+            state.raw_fan,
+            state.target_temperature,
+            state.airflow_word,
+            state.extra_flags,
+            state.power_flags & ~0x11,
+        )
 
     @property
     def power_control_available(self) -> bool:
         return (
-            self._allow_power and self._snapshot.available
+            self._allow_power
+            and self._snapshot.available
             and self._power_profile_supported(self._snapshot.state)
         )
 
@@ -493,7 +502,11 @@ class Client:
         return session
 
     async def _transaction(
-        self, session: _Session, command: Command, *, syncing: bool = False,
+        self,
+        session: _Session,
+        command: Command,
+        *,
+        syncing: bool = False,
         preflight: DeviceState | None = None,
     ) -> DeviceState:
         if session.waiting >= self._timing.queue_limit:
@@ -523,8 +536,11 @@ class Client:
                         or not self._power_profile_supported(before)
                         or (
                             preflight is not None
-                            and (before.power != preflight.power
-                                 or self._retained_settings(before) != self._retained_settings(preflight))
+                            and (
+                                before.power != preflight.power
+                                or self._retained_settings(before)
+                                != self._retained_settings(preflight)
+                            )
                         )
                     ):
                         raise UnsupportedCommand(
@@ -603,9 +619,7 @@ class Client:
         if not self._power_profile_supported(before):
             raise UnsupportedCommand("Retained settings are not validated for power control")
         try:
-            await self._transaction(
-                session, Command.ON if power else Command.OFF, preflight=before
-            )
+            await self._transaction(session, Command.ON if power else Command.OFF, preflight=before)
         except CommandRejected:
             # Do not replay; refresh state if possible.
             try:
@@ -618,6 +632,8 @@ class Client:
             after = await self._transaction(session, Command.QUERY)
         except SessionError:
             raise UncertainResult("Power readback unavailable; command not replayed") from None
-        if after.power != power or self._retained_settings(after) != self._retained_settings(before):
+        if after.power != power or self._retained_settings(after) != self._retained_settings(
+            before
+        ):
             raise CommandRejected("Readback differs from requested postcondition")
         return after

@@ -132,7 +132,9 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             check_legacy_disabled(self.hass, self._endpoint)
             await self.coordinator.client.set_power(power)
         except InvalidConfiguration as err:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=err.key) from None
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key=err.key
+            ) from None
         except (SessionError, UnsupportedCommand):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="power_trial_failed"

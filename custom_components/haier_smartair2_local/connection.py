@@ -126,8 +126,11 @@ def build_client(endpoint: Endpoint) -> Client:
     checked = Endpoint.from_data(endpoint.data())
     if checked.power_trial_confirmed:
         return Client(
-            checked.host, checked.identity, port=const.PORT,
-            allow_power_commands=True, hardware_power_trial=True,
+            checked.host,
+            checked.identity,
+            port=const.PORT,
+            allow_power_commands=True,
+            hardware_power_trial=True,
         )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 

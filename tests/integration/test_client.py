@@ -90,15 +90,21 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_explicit_trial_endpoint_gate(self):
         for host, port in (
-            ("device.invalid", 56800), ("8.8.8.8", 56800),
-            ("192.168.10.2", 1234), ("192.168.0.0", 56800),
+            ("device.invalid", 56800),
+            ("8.8.8.8", 56800),
+            ("192.168.10.2", 1234),
+            ("192.168.0.0", 56800),
             ("192.168.255.255", 56800),
         ):
             with self.assertRaises(UnsupportedCommand):
-                Client(host, IDENTITY, port=port, allow_power_commands=True, hardware_power_trial=True)
+                Client(
+                    host, IDENTITY, port=port, allow_power_commands=True, hardware_power_trial=True
+                )
         with self.assertRaises(UnsupportedCommand):
             Client("192.168.10.2", IDENTITY, allow_power_commands=True)
-        client = Client("192.168.10.2", IDENTITY, allow_power_commands=True, hardware_power_trial=True)
+        client = Client(
+            "192.168.10.2", IDENTITY, allow_power_commands=True, hardware_power_trial=True
+        )
         self.assertFalse(client.power_control_available)  # no network traffic
 
     async def test_trial_preflight_power_readback(self):
@@ -112,8 +118,15 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state.target_temperature, 23)
         self.assertEqual(
             [cmd for cmd, _ in self.sim.requests],
-            [Command.QUERY, Command.QUERY, Command.ON, Command.QUERY,
-             Command.QUERY, Command.OFF, Command.QUERY],
+            [
+                Command.QUERY,
+                Command.QUERY,
+                Command.ON,
+                Command.QUERY,
+                Command.QUERY,
+                Command.OFF,
+                Command.QUERY,
+            ],
         )
         await client.set_power(False)
         self.assertEqual(sum(cmd is Command.OFF for cmd, _ in self.sim.requests), 1)
@@ -135,9 +148,11 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_trial_postflight_timeout_never_replays(self):
         client = await self.ready(power=True, trial=True, heartbeat=2, stale_after=3)
+
         def fail_readback():
             if self.sim.requests[-1][0] is Command.QUERY and self.sim.power:
                 self.sim.only_push = True
+
         self.sim.before_reply = fail_readback
         with self.assertRaises(UncertainResult):
             await client.set_power(True)
