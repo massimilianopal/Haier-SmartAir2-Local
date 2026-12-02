@@ -1,4 +1,4 @@
-"""Read-only representation of confirmed reference-profile climate state."""
+"""Confirmed climate state with an opt-in dedicated power-only trial."""
 
 from typing import Any
 
@@ -10,9 +10,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .connection import Endpoint, InvalidConfiguration, check_legacy_disabled
 from .const import DOMAIN, REFERENCE_MODEL
 from .coordinator import HaierConfigEntry, HaierCoordinator
-from .protocol import DeviceState, Mode
+from .protocol import DeviceState, Mode, SessionError, UnsupportedCommand
 
 # SMART semantics are unresolved; do not make up an HA AUTO mapping.
 _REPORTED_MODES = {
@@ -32,7 +33,7 @@ async def async_setup_entry(
 
 
 class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
-    """Display confirmed state only; no writable feature claims."""
+    """Advertise only validated, explicitly enabled power controls."""
 
     _attr_has_entity_name = True
     _attr_name = None
@@ -41,6 +42,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
 
     def __init__(self, entry: HaierConfigEntry) -> None:
         super().__init__(entry.runtime_data)
+        self._endpoint = Endpoint.from_data(entry.data)
         identity = entry.data[CONF_MAC]
         self._attr_unique_id = f"{identity}_climate"
         # Domain-scoped ID avoids automatically merging with the old
@@ -70,9 +72,25 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         return _REPORTED_MODES.get(state.mode) if state.mode is not None else None
 
     @property
+    def _power_enabled(self) -> bool:
+        return (
+            self._endpoint.power_trial_confirmed
+            and self.available
+            and self.coordinator.client.power_control_available
+        )
+
+    @property
+    def supported_features(self) -> ClimateEntityFeature:
+        if self._power_enabled:
+            return ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+        return ClimateEntityFeature(0)
+
+    @property
     def hvac_modes(self) -> list[HVACMode]:
         # HA has no dedicated read-only climate flag. Advertise only the
         # currently reported mode and explicitly reject every setter.
+        if self._power_enabled:
+            return [HVACMode.OFF, HVACMode.HEAT]
         current = self.hvac_mode
         return [current] if current is not None else []
 
@@ -94,7 +112,8 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         # Native HA target/fan/swing attributes require write capability bits.
         # Report them separately without pretending that those controls work.
         return {
-            "read_only": True,
+            "read_only": not self._power_enabled,
+            "power_only_trial": self._endpoint.power_trial_confirmed,
             "reported_target_temperature_c": state.target_temperature,
             "reported_mode": state.mode.name.lower() if state.mode is not None else None,
             "reported_fan": state.fan.name.lower() if state.fan is not None else None,
@@ -106,14 +125,29 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
     def _reject() -> None:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="read_only")
 
+    async def _set_power(self, power: bool) -> None:
+        if not self._power_enabled:
+            self._reject()
+        try:
+            check_legacy_disabled(self.hass, self._endpoint)
+            await self.coordinator.client.set_power(power)
+        except InvalidConfiguration as err:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=err.key) from None
+        except (SessionError, UnsupportedCommand):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="power_trial_failed"
+            ) from None
+
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        self._reject()
+        if hvac_mode not in (HVACMode.OFF, HVACMode.HEAT):
+            self._reject()
+        await self._set_power(hvac_mode == HVACMode.HEAT)
 
     async def async_turn_on(self) -> None:
-        self._reject()
+        await self._set_power(True)
 
     async def async_turn_off(self) -> None:
-        self._reject()
+        await self._set_power(False)
 
     async def async_toggle(self) -> None:
         self._reject()

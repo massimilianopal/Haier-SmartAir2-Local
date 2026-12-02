@@ -51,7 +51,11 @@ async def simulator(hass: HomeAssistant, monkeypatch, socket_enabled):
 
     def factory(endpoint):
         checked = connection.Endpoint.from_data(endpoint.data())
-        return Client(checked.host, checked.identity, port=port, timing=cfg)
+        return Client(
+            checked.host, checked.identity, port=port, timing=cfg,
+            allow_power_commands=checked.power_trial_confirmed,
+            hardware_power_trial=checked.power_trial_confirmed,
+        )
 
     monkeypatch.setattr(connection, "build_client", factory)
     try:

@@ -7,7 +7,7 @@ path exists. Hardware validation and the HA adapter are separate gates.
 import asyncio
 import math
 import random
-from ipaddress import ip_address
+from ipaddress import IPv4Address, IPv4Network, ip_address
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -105,23 +105,38 @@ class Client:
         port: int = 56800,
         timing: Timing | None = None,
         allow_power_commands: bool = False,
+        hardware_power_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
-        # No physical power experiment is authorized at this milestone.
-        # Literal loopback only; do not resolve a hostname for this check.
-        if allow_power_commands:
+        # No DNS, public IP or alternate hardware port for the explicit trial.
+        if allow_power_commands is True:
             try:
-                loopback = ip_address(host).is_loopback
+                address = ip_address(host)
+                private_trial = (
+                    hardware_power_trial is True
+                    and port == 56800
+                    and isinstance(address, IPv4Address)
+                    and any(
+                        address in net and address not in (net.network_address, net.broadcast_address)
+                        for net in (
+                            IPv4Network("10.0.0.0/8"), IPv4Network("172.16.0.0/12"),
+                            IPv4Network("192.168.0.0/16"),
+                        )
+                    )
+                )
+                allowed = address.is_loopback or private_trial
             except ValueError:
-                loopback = False
-            if not loopback:
-                raise UnsupportedCommand("Power candidates are restricted to loopback simulators")
+                allowed = False
+            if not allowed:
+                raise UnsupportedCommand("Power requires a loopback or confirmed private LAN trial")
         self._host = host
         self._identity = normalize_identity(identity)
         self._port = port
         self._timing = timing or Timing()
-        self._allow_power = allow_power_commands
+        self._allow_power = allow_power_commands is True
+        self._hardware_power_trial = hardware_power_trial is True
+        self._power_lock = asyncio.Lock()
         self._supervisor: asyncio.Task[None] | None = None
         self._session: _Session | None = None
         self._generation = 0
@@ -186,6 +201,30 @@ class Client:
     @property
     def snapshot(self) -> Snapshot:
         return self._snapshot
+
+    @staticmethod
+    def _power_profile_supported(state: DeviceState | None) -> bool:
+        return (
+            state is not None
+            and state.mode is Mode.HEAT
+            and state.fan in (Fan.MEDIUM, Fan.LOW)
+            and state.target_temperature is not None
+            and not state.airflow_word & ~3
+            and not state.power_flags & ~0x11
+            and state.extra_flags == 0
+        )
+
+    @staticmethod
+    def _retained_settings(state: DeviceState) -> tuple[int | None, ...]:
+        return (state.raw_mode, state.raw_fan, state.target_temperature,
+                state.airflow_word, state.extra_flags, state.power_flags & ~0x11)
+
+    @property
+    def power_control_available(self) -> bool:
+        return (
+            self._allow_power and self._snapshot.available
+            and self._power_profile_supported(self._snapshot.state)
+        )
 
     def subscribe(self, callback: Callable[[Snapshot], None]) -> Callable[[], None]:
         self._listeners.append(callback)
@@ -454,7 +493,8 @@ class Client:
         return session
 
     async def _transaction(
-        self, session: _Session, command: Command, *, syncing: bool = False
+        self, session: _Session, command: Command, *, syncing: bool = False,
+        preflight: DeviceState | None = None,
     ) -> DeviceState:
         if session.waiting >= self._timing.queue_limit:
             raise Busy("Request queue is full")
@@ -480,10 +520,12 @@ class Client:
                     before = session.state
                     if (
                         before is None
-                        or before.mode is not Mode.HEAT
-                        or before.fan not in (Fan.MEDIUM, Fan.LOW)
-                        or before.target_temperature is None
-                        or before.airflow_word & ~3
+                        or not self._power_profile_supported(before)
+                        or (
+                            preflight is not None
+                            and (before.power != preflight.power
+                                 or self._retained_settings(before) != self._retained_settings(preflight))
+                        )
                     ):
                         raise UnsupportedCommand(
                             "Retained settings are not validated for power control"
@@ -522,10 +564,7 @@ class Client:
                     session.pending = None
                 if before is not None and (
                     state.power != (command is Command.ON)
-                    or state.mode != before.mode
-                    or state.fan != before.fan
-                    or state.target_temperature != before.target_temperature
-                    or state.airflow_word != before.airflow_word
+                    or self._retained_settings(state) != self._retained_settings(before)
                 ):
                     raise CommandRejected(
                         "Reported power or retained settings do not match request"
@@ -539,9 +578,14 @@ class Client:
         return await self._transaction(self._require_session(), Command.QUERY)
 
     async def set_power(self, power: bool) -> DeviceState:
-        """Simulator-only candidate until dedicated-command gate is validated."""
+        """Explicit power only; never retry a physical write."""
         if type(power) is not bool or not self._allow_power:
             raise UnsupportedCommand("Power candidates are not enabled")
+        if self._hardware_power_trial:
+            if self._power_lock.locked():
+                raise Busy("Another explicit power trial is in progress")
+            async with self._power_lock:
+                return await self._set_trial_power(power)
         session = self._require_session()
         try:
             return await self._transaction(session, Command.ON if power else Command.OFF)
@@ -552,3 +596,28 @@ class Client:
             except SessionError:
                 pass
             raise
+
+    async def _set_trial_power(self, power: bool) -> DeviceState:
+        session = self._require_session()
+        before = await self._transaction(session, Command.QUERY)
+        if not self._power_profile_supported(before):
+            raise UnsupportedCommand("Retained settings are not validated for power control")
+        try:
+            await self._transaction(
+                session, Command.ON if power else Command.OFF, preflight=before
+            )
+        except CommandRejected:
+            # Do not replay; refresh state if possible.
+            try:
+                await self._transaction(session, Command.QUERY)
+            except SessionError:
+                pass
+            raise
+        # Independently confirm the same settings on the same connection.
+        try:
+            after = await self._transaction(session, Command.QUERY)
+        except SessionError:
+            raise UncertainResult("Power readback unavailable; command not replayed") from None
+        if after.power != power or self._retained_settings(after) != self._retained_settings(before):
+            raise CommandRejected("Readback differs from requested postcondition")
+        return after

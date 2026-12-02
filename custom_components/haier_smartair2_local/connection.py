@@ -1,7 +1,7 @@
 """Reference-profile endpoint validation and exclusive connection ownership."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, IPv4Network
 from typing import Any
 
@@ -37,6 +37,7 @@ class Endpoint:
     host: str
     identity: str
     lan_confirmed: bool = False
+    power_trial_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -65,7 +66,7 @@ class Endpoint:
         # A multicast address cannot identify an individual Wi-Fi module.
         if int(identity[:2], 16) & 1:
             raise InvalidConfiguration("invalid_mac")
-        return cls(str(address), identity, lan)
+        return cls(str(address), identity, lan, data.get(const.CONF_POWER_TRIAL) is True)
 
     def data(self) -> dict[str, str | bool]:
         data: dict[str, str | bool] = {
@@ -75,6 +76,8 @@ class Endpoint:
         }
         if self.lan_confirmed:
             data[const.CONF_LAN_CONFIRMED] = True
+        if self.power_trial_confirmed:
+            data[const.CONF_POWER_TRIAL] = True
         return data
 
 
@@ -118,9 +121,14 @@ def reserve(hass: HomeAssistant, endpoint: Endpoint) -> Lease:
 
 
 def build_client(endpoint: Endpoint) -> Client:
-    """Central factory: no power commands and no cloud/configurable port."""
+    """Central factory: only explicitly confirmed dedicated power commands."""
     # Defend in depth even if a caller constructs Endpoint directly.
     checked = Endpoint.from_data(endpoint.data())
+    if checked.power_trial_confirmed:
+        return Client(
+            checked.host, checked.identity, port=const.PORT,
+            allow_power_commands=True, hardware_power_trial=True,
+        )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
 
@@ -129,7 +137,7 @@ async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
     lease = reserve(hass, endpoint)
     client: Client | None = None
     try:
-        client = build_client(endpoint)
+        client = build_client(replace(endpoint, power_trial_confirmed=False))
         await client.start()
         snapshot = await client.wait_ready(const.PROBE_TIMEOUT)
         if not snapshot.available or snapshot.state is None:

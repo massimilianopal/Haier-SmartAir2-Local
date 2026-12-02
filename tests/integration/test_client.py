@@ -53,12 +53,13 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.sim.stop()
         await asyncio.sleep(0)
 
-    def client(self, *, power=False, **options):
+    def client(self, *, power=False, trial=False, **options):
         client = Client(
             "127.0.0.1",
             IDENTITY,
             port=self.port,
             allow_power_commands=power,
+            hardware_power_trial=trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -86,6 +87,80 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 Client(host, IDENTITY, port=port)
         with self.assertRaises(UnsupportedCommand):
             Client("simulator.invalid", IDENTITY, allow_power_commands=True)
+
+    async def test_explicit_trial_endpoint_gate(self):
+        for host, port in (
+            ("device.invalid", 56800), ("8.8.8.8", 56800),
+            ("192.168.10.2", 1234), ("192.168.0.0", 56800),
+            ("192.168.255.255", 56800),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                Client(host, IDENTITY, port=port, allow_power_commands=True, hardware_power_trial=True)
+        with self.assertRaises(UnsupportedCommand):
+            Client("192.168.10.2", IDENTITY, allow_power_commands=True)
+        client = Client("192.168.10.2", IDENTITY, allow_power_commands=True, hardware_power_trial=True)
+        self.assertFalse(client.power_control_available)  # no network traffic
+
+    async def test_trial_preflight_power_readback(self):
+        client = await self.ready(power=True, trial=True, heartbeat=2, stale_after=3)
+        self.assertTrue(client.power_control_available)
+        self.assertEqual(self.sim.requests, [(Command.QUERY, 0)])
+        for desired in (True, False):
+            state = await client.set_power(desired)
+            self.assertEqual(state.power, desired)
+            self.assertEqual(state.airflow_word, 3)
+            self.assertEqual(state.target_temperature, 23)
+        self.assertEqual(
+            [cmd for cmd, _ in self.sim.requests],
+            [Command.QUERY, Command.QUERY, Command.ON, Command.QUERY,
+             Command.QUERY, Command.OFF, Command.QUERY],
+        )
+        await client.set_power(False)
+        self.assertEqual(sum(cmd is Command.OFF for cmd, _ in self.sim.requests), 1)
+
+    async def test_trial_fresh_state_blocks_unsupported_profile(self):
+        client = await self.ready(power=True, trial=True)
+        self.sim.mode = 1  # change not yet pushed
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_power(True)
+        self.assertFalse(client.power_control_available)
+        self.assertTrue(all(cmd is Command.QUERY for cmd, _ in self.sim.requests))
+
+    async def test_trial_preflight_timeout_never_writes(self):
+        client = await self.ready(power=True, trial=True)
+        self.sim.only_push = True
+        with self.assertRaises(SessionError):
+            await client.set_power(True)
+        self.assertTrue(all(cmd is Command.QUERY for cmd, _ in self.sim.requests))
+
+    async def test_trial_postflight_timeout_never_replays(self):
+        client = await self.ready(power=True, trial=True, heartbeat=2, stale_after=3)
+        def fail_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.power:
+                self.sim.only_push = True
+        self.sim.before_reply = fail_readback
+        with self.assertRaises(UncertainResult):
+            await client.set_power(True)
+        self.assertTrue(self.sim.power)
+        self.assertEqual(sum(cmd is Command.ON for cmd, _ in self.sim.requests), 1)
+
+    async def test_trial_detects_unrelated_mutation(self):
+        client = await self.ready(power=True, trial=True)
+        self.sim.change_swing_on_power = True
+        with self.assertRaises(CommandRejected):
+            await client.set_power(True)
+        self.assertEqual(sum(cmd is Command.ON for cmd, _ in self.sim.requests), 1)
+
+    async def test_trial_rejects_concurrent_power(self):
+        client = await self.ready(power=True, trial=True, heartbeat=2, stale_after=3)
+        self.sim.delay = 0.02
+        first = asyncio.create_task(client.set_power(True))
+        await until(lambda: client._power_lock.locked())
+        with self.assertRaises(Busy):
+            await client.set_power(False)
+        await first
+        self.assertTrue(self.sim.power)
+        self.assertFalse(any(cmd is Command.OFF for cmd, _ in self.sim.requests))
 
     async def test_diagnostics_lifecycle_and_idempotence(self):
         client = self.client()

@@ -49,7 +49,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                endpoint = Endpoint.from_data(user_input)
+                endpoint = Endpoint.from_data({**user_input, const.CONF_POWER_TRIAL: False})
                 check_legacy_disabled(self.hass, endpoint)
             except InvalidConfiguration as err:
                 errors["base"] = err.key
@@ -83,7 +83,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change only the address; never change the identity/profile implicitly."""
+        """Change the address or explicitly opt in to the dedicated power trial."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -93,9 +93,15 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         **entry.data,
                         CONF_HOST: user_input[CONF_HOST],
                         const.CONF_LAN_CONFIRMED: user_input.get(const.CONF_LAN_CONFIRMED, False),
+                        const.CONF_POWER_TRIAL: user_input.get(const.CONF_POWER_TRIAL, False),
                     }
                 )
                 check_legacy_disabled(self.hass, endpoint)
+                if endpoint.power_trial_confirmed and (
+                    entry.state is not ConfigEntryState.LOADED
+                    or endpoint.host != entry.data.get(CONF_HOST)
+                ):
+                    raise InvalidConfiguration("power_trial_existing_session")
                 if entry.unique_id != endpoint.identity:
                     raise InvalidConfiguration("invalid_mac")
             except InvalidConfiguration as err:
@@ -108,9 +114,12 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     endpoint.host == entry.data.get(CONF_HOST)
                 ):
                     if entry.runtime_data.client.snapshot.available:
+                        data = endpoint.data()
+                        if const.CONF_POWER_TRIAL in entry.data:
+                            data[const.CONF_POWER_TRIAL] = endpoint.power_trial_confirmed
                         return self.async_update_reload_and_abort(
                             entry,
-                            data=endpoint.data(),
+                            data=data,
                             reload_even_if_entry_is_unchanged=False,
                         )
                     errors["base"] = "cannot_connect"
@@ -151,6 +160,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     {
                         probatio.Required(CONF_HOST): str,
                         probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
+                        probatio.Optional(const.CONF_POWER_TRIAL, default=False): bool,
                     }
                 ),
                 user_input or {CONF_HOST: entry.data[CONF_HOST]},

@@ -1,7 +1,7 @@
 """Independent, simulator-testable SmartAir2 protocol implementation."""
 
 # The supervisor has no dependency on HA. Power candidates are disabled by
-# default and tested only with a synthetic loopback appliance.
+# default, with a separate explicitly enabled hardware power trial.
 from .client import Client, Snapshot, Timing
 from .errors import Busy, CommandRejected, NotReady, SessionError, UncertainResult
 from .codec import decode_state

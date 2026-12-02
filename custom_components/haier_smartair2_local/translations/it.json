@@ -20,14 +20,16 @@
         }
       },
       "reconfigure": {
-        "title": "Modifica indirizzo di collaudo",
-        "description": "Identità e profilo rimangono invariati. La vecchia sessione viene chiusa prima di verificare un altro indirizzo; in caso di errore viene ripristinata la configurazione precedente.",
+        "title": "Configura il collaudo ON/OFF",
+        "description": "Identità e profilo rimangono invariati. Lascia disattivata la seconda conferma per la sola lettura. Abilitala solo per il collaudo manuale dei comandi ON/OFF sul dispositivo già configurato.",
         "data": {
           "host": "Nuovo indirizzo IPv4",
-          "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura"
+          "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura",
+          "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF"
         },
         "data_description": {
-          "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio."
+          "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
+          "confirm_power_trial": "Autorizzo esclusivamente accensione e spegnimento da Home Assistant; temperatura, modalità, ventola e oscillazioni non saranno modificabili."
         }
       }
     },
@@ -38,7 +40,8 @@
       "hardware_validation_pending": "È necessaria una conferma esplicita per il collaudo LAN fisico in sola lettura.",
       "cannot_connect": "Non è stata ricevuta una risposta di stato valida. Verifica indirizzo e identità.",
       "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine.",
-      "legacy_integration_active": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo."
+      "legacy_integration_active": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo.",
+      "power_trial_existing_session": "Prima configura e verifica il dispositivo in sola lettura, senza cambiare indirizzo."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -47,7 +50,7 @@
   },
   "exceptions": {
     "read_only": {
-      "message": "Questa versione di sviluppo è in sola lettura. I comandi fisici non sono ancora abilitati."
+      "message": "Questo comando non è consentito nel collaudo corrente."
     },
     "invalid_host": {
       "message": "L'indirizzo configurato non è valido."
@@ -69,6 +72,9 @@
     },
     "legacy_integration_active": {
       "message": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo."
+    },
+    "power_trial_failed": {
+      "message": "Comando ON/OFF non confermato o non consentito. Verifica lo stato reale; non verrà ritentato automaticamente."
     }
   }
 }

@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HaierConfigEntry) -> None:
-    """Synchronize one read-only session before forwarding climate setup."""
+    """Synchronize one status session before forwarding climate setup."""
     # Lazy imports preserve the standalone protocol's dependency-free tests.
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
     from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady

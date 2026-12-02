@@ -61,13 +61,13 @@ async def user_flow(hass):
     return result
 
 
-async def reconfigure(hass, entry, host):
+async def reconfigure(hass, entry, host, **options):
     result = await hass.config_entries.flow.async_init(
         const.DOMAIN,
         context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
     )
     assert result["type"] is FlowResultType.FORM
-    return await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HOST: host})
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HOST: host, **options})
 
 
 @pytest.mark.parametrize(
@@ -386,3 +386,48 @@ async def test_reconfigure_new_ip_closes_old_and_rolls_back(
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         await other.stop()
+
+async def test_opt_in_and_revoke_power_only(hass, simulator):
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    result = await reconfigure(hass, entry, DATA[CONF_HOST], **{const.CONF_POWER_TRIAL: True})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.data[const.CONF_POWER_TRIAL] is True
+    assert entity_id(hass, entry) == eid
+    assert not hass.states.get(eid).attributes["read_only"]
+    assert hass.states.get(eid).attributes["hvac_modes"] == ["off", "heat"]
+    assert all(cmd is Command.QUERY for cmd, _ in simulator.requests)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN, "turn_on", {"entity_id": eid}, blocking=True
+    )
+    assert hass.states.get(eid).state == "heat"
+    for service, data in (
+        ("set_temperature", {"temperature": 24}),
+        ("set_hvac_mode", {"hvac_mode": "cool"}),
+        ("set_fan_mode", {"fan_mode": "low"}),
+        ("set_swing_mode", {"swing_mode": "vertical"}),
+    ):
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                CLIMATE_DOMAIN, service, {"entity_id": eid, **data}, blocking=True
+            )
+    await hass.services.async_call(
+        CLIMATE_DOMAIN, "turn_off", {"entity_id": eid}, blocking=True
+    )
+    assert hass.states.get(eid).state == "off"
+    assert hass.states.get(eid).attributes["reported_target_temperature_c"] == 23
+    assert hass.states.get(eid).attributes["reported_vertical_oscillation"] is True
+    assert hass.states.get(eid).attributes["reported_horizontal_oscillation"] is True
+    assert [cmd for cmd, _ in simulator.requests if cmd is not Command.QUERY] == [
+        Command.ON, Command.OFF
+    ]
+    await reconfigure(hass, entry, DATA[CONF_HOST])
+    await hass.async_block_till_done()
+    assert not entry.data.get(const.CONF_POWER_TRIAL)
+    assert hass.states.get(eid).attributes["read_only"] is True
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            CLIMATE_DOMAIN, "turn_on", {"entity_id": eid}, blocking=True
+        )

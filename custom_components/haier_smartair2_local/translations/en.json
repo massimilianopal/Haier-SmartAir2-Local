@@ -20,14 +20,16 @@
         }
       },
       "reconfigure": {
-        "title": "Change trial device address",
-        "description": "The identity and profile remain unchanged. The old session is closed before validating a different address; a failed check restores the old entry.",
+        "title": "Configure ON/OFF trial",
+        "description": "Identity and profile remain unchanged. Leave the second confirmation unchecked for read-only mode. Enable it only for manual ON/OFF testing of an already configured appliance.",
         "data": {
           "host": "New IPv4 address",
-          "confirm_read_only_lan": "Confirm read-only LAN trial"
+          "confirm_read_only_lan": "Confirm read-only LAN trial",
+          "confirm_power_trial": "Enable experimental ON/OFF trial"
         },
         "data_description": {
-          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation."
+          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
+          "confirm_power_trial": "I authorize only turning this appliance on or off from Home Assistant; temperature, mode, fan and swing cannot be changed."
         }
       }
     },
@@ -38,7 +40,8 @@
       "hardware_validation_pending": "Explicit confirmation is required for a physical LAN read-only trial.",
       "cannot_connect": "No valid status response was received. Check the address and identity.",
       "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes.",
-      "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial."
+      "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial.",
+      "power_trial_existing_session": "First configure and verify the appliance in read-only mode without changing its address."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -47,7 +50,7 @@
   },
   "exceptions": {
     "read_only": {
-      "message": "This development build is read-only. Physical commands have not been enabled."
+      "message": "This command is not permitted in the current trial."
     },
     "invalid_host": {
       "message": "The configured address is invalid."
@@ -69,6 +72,9 @@
     },
     "legacy_integration_active": {
       "message": "Disable and unload the old Haier integration before starting the trial."
+    },
+    "power_trial_failed": {
+      "message": "Power command not confirmed or not allowed. Check the actual state; the command will not be retried automatically."
     }
   }
 }
