@@ -46,4 +46,5 @@ def decode_state(frame: Frame) -> DeviceState:
         airflow_word=airflow,
         power_flags=flags,
         extra_flags=word(30),
+        word11=word(32),
     )

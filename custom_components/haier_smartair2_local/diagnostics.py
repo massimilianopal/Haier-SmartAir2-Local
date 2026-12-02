@@ -4,7 +4,13 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_POWER_TRIAL, REFERENCE_PROFILE, SIMULATOR_ONLY, VERSION
+from .const import (
+    CONF_POWER_TRIAL,
+    CONF_TEMPERATURE_TRIAL,
+    REFERENCE_PROFILE,
+    SIMULATOR_ONLY,
+    VERSION,
+)
 from .coordinator import HaierConfigEntry
 
 
@@ -18,6 +24,7 @@ async def async_get_config_entry_diagnostics(
         "profile": REFERENCE_PROFILE,
         "simulator_only": SIMULATOR_ONLY,
         "read_only": config_entry.data.get(CONF_POWER_TRIAL) is not True,
-        "build_stage": "hardware_power_trial",
+        "build_stage": "hardware_temperature_trial",
+        "temperature_trial": config_entry.data.get(CONF_TEMPERATURE_TRIAL) is True,
         "session": runtime.client.diagnostics() if runtime is not None else {"phase": "not_loaded"},
     }

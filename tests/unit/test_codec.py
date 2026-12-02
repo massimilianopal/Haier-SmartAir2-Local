@@ -18,6 +18,7 @@ from custom_components.haier_smartair2_local.protocol import (
 )
 from custom_components.haier_smartair2_local.protocol.framing import (
     MAX_CHUNK,
+    encode_temperature_trial,
     normalize_identity,
 )
 from tests.synthetic import IDENTITY, OTHER_IDENTITY, auxiliary_report, changed, status
@@ -37,6 +38,31 @@ class FramingTests(unittest.TestCase):
                     frame = decode_frame(data, IDENTITY, Direction.REQUEST)
                     self.assertEqual(frame.command, command)
                     self.assertEqual(frame.sequence, seq)
+
+    def test_fixed_temperature_trial_payload(self):
+        for target, check in ((23, 0xDD), (24, 0xDE)):
+            packet = encode_temperature_trial(IDENTITY, 42, target)
+            expected = bytes.fromhex(
+                "ffff22000000000000014d5f00000000000000000000000200010003000100000000"
+            ) + bytes((0, target - 16, check))
+            self.assertEqual(packet[80:], expected)
+            with self.assertRaises(UnsupportedCommand):
+                decode_frame(packet, IDENTITY, Direction.REQUEST)
+            frame = decode_frame(packet, IDENTITY, Direction.REQUEST, allow_temperature_trial=True)
+            self.assertEqual(frame.command, Command.GROUP_SET)
+            for offset in (84, 92, 102, 105, 107, 109, 111, 113, 115):
+                tampered = changed(packet, offset, packet[offset] ^ 1, repair_checksum=True)
+                if offset == 115:  # switching to another valid target is permitted
+                    continue
+                with self.assertRaises(UnsupportedCommand):
+                    decode_frame(
+                        tampered, IDENTITY, Direction.REQUEST, allow_temperature_trial=True
+                    )
+        for value in (True, 22, 25, 23.0, "24"):
+            with self.assertRaises(UnsupportedCommand):
+                encode_temperature_trial(IDENTITY, 42, value)
+        with self.assertRaises(ProtocolError):
+            encode_temperature_trial(IDENTITY, 256, 24)
 
     def test_group_and_other_commands_are_unavailable(self):
         for command in (

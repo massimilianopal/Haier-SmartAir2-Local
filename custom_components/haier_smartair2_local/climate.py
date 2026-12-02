@@ -80,10 +80,33 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         )
 
     @property
+    def _temperature_enabled(self) -> bool:
+        return (
+            self._endpoint.temperature_trial_confirmed
+            and self.available
+            and self.coordinator.client.temperature_control_available
+        )
+
+    @property
+    def min_temp(self) -> float:
+        return 23.0 if self._endpoint.temperature_trial_confirmed else super().min_temp
+
+    @property
+    def max_temp(self) -> float:
+        return 24.0 if self._endpoint.temperature_trial_confirmed else super().max_temp
+
+    @property
+    def target_temperature_step(self) -> float:
+        return 1.0
+
+    @property
     def supported_features(self) -> ClimateEntityFeature:
+        features = ClimateEntityFeature(0)
         if self._power_enabled:
-            return ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
-        return ClimateEntityFeature(0)
+            features |= ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+        if self._temperature_enabled:
+            features |= ClimateEntityFeature.TARGET_TEMPERATURE
+        return features
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
@@ -113,7 +136,10 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         # Report them separately without pretending that those controls work.
         return {
             "read_only": not self._power_enabled,
-            "power_only_trial": self._endpoint.power_trial_confirmed,
+            "power_only_trial": self._endpoint.power_trial_confirmed
+            and not self._endpoint.temperature_trial_confirmed,
+            "temperature_trial": self._endpoint.temperature_trial_confirmed,
+            "temperature_control_available": self._temperature_enabled,
             "reported_target_temperature_c": state.target_temperature,
             "reported_mode": state.mode.name.lower() if state.mode is not None else None,
             "reported_fan": state.fan.name.lower() if state.fan is not None else None,
@@ -155,7 +181,26 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         self._reject()
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        self._reject()
+        value = kwargs.get("temperature")
+        if (
+            not self._temperature_enabled
+            or type(value) not in (int, float)
+            or value not in (23, 24)
+            or kwargs.get("hvac_mode", HVACMode.HEAT) != HVACMode.HEAT
+            or set(kwargs) - {"temperature", "hvac_mode"}
+        ):
+            self._reject()
+        try:
+            check_legacy_disabled(self.hass, self._endpoint)
+            await self.coordinator.client.set_target_temperature(int(value))
+        except InvalidConfiguration as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key=err.key
+            ) from None
+        except (SessionError, UnsupportedCommand):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="temperature_trial_failed"
+            ) from None
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         self._reject()

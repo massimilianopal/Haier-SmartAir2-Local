@@ -20,16 +20,18 @@
         }
       },
       "reconfigure": {
-        "title": "Configura il collaudo ON/OFF",
-        "description": "Identità e profilo rimangono invariati. Lascia disattivata la seconda conferma per la sola lettura. Abilitala solo per il collaudo manuale dei comandi ON/OFF sul dispositivo già configurato.",
+        "title": "Configura il collaudo ON/OFF e temperatura",
+        "description": "Identità e profilo rimangono invariati. Abilita esplicitamente le funzioni sperimentali desiderate solo per il collaudo manuale.",
         "data": {
           "host": "Nuovo indirizzo IPv4",
           "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura",
-          "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF"
+          "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF",
+          "confirm_temperature_trial": "Abilita collaudo sperimentale temperatura"
         },
         "data_description": {
           "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
-          "confirm_power_trial": "Autorizzo esclusivamente accensione e spegnimento da Home Assistant; temperatura, modalità, ventola e oscillazioni non saranno modificabili."
+          "confirm_power_trial": "Autorizzo accensione e spegnimento da Home Assistant; le altre impostazioni non saranno modificabili salvo esplicita conferma del collaudo temperatura.",
+          "confirm_temperature_trial": "Autorizzo esclusivamente 23–24 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni."
         }
       }
     },
@@ -41,7 +43,8 @@
       "cannot_connect": "Non è stata ricevuta una risposta di stato valida. Verifica indirizzo e identità.",
       "endpoint_busy": "Una sessione o una verifica è già in corso per questo dispositivo. Riprova al termine.",
       "legacy_integration_active": "Disabilita e scarica la vecchia integrazione Haier prima di avviare il collaudo.",
-      "power_trial_existing_session": "Prima configura e verifica il dispositivo in sola lettura, senza cambiare indirizzo."
+      "power_trial_existing_session": "Prima configura e verifica il dispositivo in sola lettura, senza cambiare indirizzo.",
+      "temperature_requires_power_trial": "Abilita anche il collaudo ON/OFF."
     },
     "abort": {
       "already_configured": "Questo modulo è già configurato.",
@@ -75,6 +78,12 @@
     },
     "power_trial_failed": {
       "message": "Comando ON/OFF non confermato o non consentito. Verifica lo stato reale; non verrà ritentato automaticamente."
+    },
+    "temperature_requires_power_trial": {
+      "message": "È necessaria la conferma del collaudo ON/OFF."
+    },
+    "temperature_trial_failed": {
+      "message": "Temperatura non confermata o impostazioni differenti. Controlla lo stato reale; non verrà ritentato automaticamente."
     }
   }
 }

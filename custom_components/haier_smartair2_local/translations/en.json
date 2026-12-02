@@ -20,16 +20,18 @@
         }
       },
       "reconfigure": {
-        "title": "Configure ON/OFF trial",
-        "description": "Identity and profile remain unchanged. Leave the second confirmation unchecked for read-only mode. Enable it only for manual ON/OFF testing of an already configured appliance.",
+        "title": "Configure ON/OFF and temperature trial",
+        "description": "Identity and profile remain unchanged. Explicitly enable only the experimental controls required for manual testing.",
         "data": {
           "host": "New IPv4 address",
           "confirm_read_only_lan": "Confirm read-only LAN trial",
-          "confirm_power_trial": "Enable experimental ON/OFF trial"
+          "confirm_power_trial": "Enable experimental ON/OFF trial",
+          "confirm_temperature_trial": "Enable experimental temperature trial"
         },
         "data_description": {
           "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
-          "confirm_power_trial": "I authorize only turning this appliance on or off from Home Assistant; temperature, mode, fan and swing cannot be changed."
+          "confirm_power_trial": "I authorize turning this appliance on or off from Home Assistant; other settings are not writable unless separately enabled for the temperature trial.",
+          "confirm_temperature_trial": "I authorize only 23–24 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change."
         }
       }
     },
@@ -41,7 +43,8 @@
       "cannot_connect": "No valid status response was received. Check the address and identity.",
       "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes.",
       "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial.",
-      "power_trial_existing_session": "First configure and verify the appliance in read-only mode without changing its address."
+      "power_trial_existing_session": "First configure and verify the appliance in read-only mode without changing its address.",
+      "temperature_requires_power_trial": "Enable the ON/OFF trial as well."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -75,6 +78,12 @@
     },
     "power_trial_failed": {
       "message": "Power command not confirmed or not allowed. Check the actual state; the command will not be retried automatically."
+    },
+    "temperature_requires_power_trial": {
+      "message": "The ON/OFF trial must also be confirmed."
+    },
+    "temperature_trial_failed": {
+      "message": "Temperature not confirmed or settings differ. Check the actual state; the command will not be retried automatically."
     }
   }
 }

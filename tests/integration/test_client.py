@@ -53,13 +53,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await self.sim.stop()
         await asyncio.sleep(0)
 
-    def client(self, *, power=False, trial=False, **options):
+    def client(self, *, power=False, trial=False, temperature_trial=False, **options):
         client = Client(
             "127.0.0.1",
             IDENTITY,
             port=self.port,
             allow_power_commands=power,
             hardware_power_trial=trial,
+            allow_temperature_trial=temperature_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -176,6 +177,131 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await first
         self.assertTrue(self.sim.power)
         self.assertFalse(any(cmd is Command.OFF for cmd, _ in self.sim.requests))
+
+    async def ready_temperature(self):
+        self.sim.power = True
+        return await self.ready(
+            power=True, trial=True, temperature_trial=True, heartbeat=2, stale_after=3
+        )
+
+    async def test_temperature_mutation_requires_explicit_gate(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_temperature_trial=True)
+        client = await self.ready(power=True, trial=True)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_target_temperature(24)
+        self.assertFalse(client.temperature_control_available)
+        self.assertTrue(all(cmd is Command.QUERY for cmd, _ in self.sim.requests))
+
+    async def test_temperature_trial_exact_mask_and_readback(self):
+        client = await self.ready_temperature()
+        self.sim.flags_extra = 0x10
+        self.assertTrue(client.temperature_control_available)
+        for desired in (24, 23):
+            actual = await client.set_target_temperature(desired)
+            self.assertEqual(actual.target_temperature, desired)
+            self.assertEqual(actual.airflow_word, 3)
+            self.assertTrue(actual.power)
+            self.assertEqual(self.sim.group_frames[-1][28:30], b"\x00\x01")
+        self.assertEqual(
+            [cmd for cmd, _ in self.sim.requests],
+            [
+                Command.QUERY,
+                Command.QUERY,
+                Command.GROUP_SET,
+                Command.QUERY,
+                Command.QUERY,
+                Command.GROUP_SET,
+                Command.QUERY,
+            ],
+        )
+        await client.set_target_temperature(23)
+        self.assertEqual(len(self.sim.group_frames), 2)
+        for invalid in (22, 25, 23.0, True):
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_target_temperature(invalid)
+        self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def test_temperature_trial_preflight_blocks_other_settings(self):
+        client = await self.ready_temperature()
+        for attr, value in (
+            ("power", False),
+            ("mode", 1),
+            ("fan", 2),
+            ("swing", 1),
+            ("extra", 1),
+            ("word11", 1),
+            ("flags_extra", 8),
+            ("target", 25),
+        ):
+            original = getattr(self.sim, attr)
+            setattr(self.sim, attr, value)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_target_temperature(24)
+            self.assertFalse(client.temperature_control_available)
+            setattr(self.sim, attr, original)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_temperature_trial_does_not_replay_collateral_change(self):
+        client = await self.ready_temperature()
+        self.sim.change_swing_on_temperature = True
+        with self.assertRaises(CommandRejected):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 1)
+        self.assertFalse(client.temperature_control_available)
+
+    async def test_temperature_trial_preflight_timeout(self):
+        client = await self.ready_temperature()
+        self.sim.only_push = True
+        with self.assertRaises(SessionError):
+            await client.set_target_temperature(24)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_temperature_trial_uncertain_reply_no_replay(self):
+        client = await self.ready_temperature()
+
+        def fail_reply():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_reply
+        with self.assertRaises(UncertainResult):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_temperature_trial_postflight_timeout_no_replay(self):
+        client = await self.ready_temperature()
+
+        def fail_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.target == 24:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_readback
+        with self.assertRaises(UncertainResult):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_temperature_trial_postflight_mismatch(self):
+        client = await self.ready_temperature()
+
+        def change_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.target == 24:
+                self.sim.swing = 1
+
+        self.sim.before_reply = change_readback
+        with self.assertRaises(CommandRejected):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_temperature_and_power_share_mutation_lock(self):
+        client = await self.ready_temperature()
+        self.sim.delay = 0.02
+        pending = asyncio.create_task(client.set_target_temperature(24))
+        await until(lambda: client._power_lock.locked())
+        with self.assertRaises(Busy):
+            await client.set_power(False)
+        await pending
+        self.assertTrue(self.sim.power)
 
     async def test_diagnostics_lifecycle_and_idempotence(self):
         client = self.client()

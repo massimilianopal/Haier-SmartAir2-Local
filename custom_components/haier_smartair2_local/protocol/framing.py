@@ -53,7 +53,9 @@ def _validate_header(header: bytes, direction: Direction) -> int:
     return inner_length
 
 
-def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
+def decode_frame(
+    data: bytes, identity: str, direction: Direction, *, allow_temperature_trial: bool = False
+) -> Frame:
     """Validate a complete single frame, without guessing other dialects."""
     if not isinstance(direction, Direction):
         raise ProtocolError("Unknown direction")
@@ -108,8 +110,17 @@ def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
         if command in (Command.QUERY, Command.ON, Command.OFF):
             if inner_length != SHORT_INNER:
                 raise ProtocolError("Invalid short request length")
+        elif (
+            command is Command.GROUP_SET
+            and allow_temperature_trial is True
+            and inner_length == STATUS_INNER
+            and inner[4:9] == bytes(5)
+            and inner[12:22] == bytes(10)
+            and inner[22:34] == bytes.fromhex("0002 0001 0003 0001 0000 0000")
+            and inner[34:36] in (b"\x00\x07", b"\x00\x08")
+        ):
+            pass  # Only the two exact trial payloads, never general group requests.
         else:
-            # Even a structurally plausible group request is not enabled.
             raise UnsupportedCommand("Request opcode is not enabled")
     return Frame(direction, expected, sequence, kind, command, inner)
 
@@ -117,8 +128,8 @@ def decode_frame(data: bytes, identity: str, direction: Direction) -> Frame:
 def encode_request(identity: str, sequence: int, command: Command) -> bytes:
     """Construct an ordinary query or dedicated power candidate.
 
-    This pure encoder does not authorize or send a command. No group encoder
-    is provided until the independently reviewed write mask is available.
+    This pure encoder does not authorize or send a command. The only group
+    encoder is the separately gated, fixed-profile temperature trial.
     """
     if not isinstance(command, Command) or command not in (Command.QUERY, Command.ON, Command.OFF):
         raise UnsupportedCommand("Request opcode is not enabled")
@@ -139,14 +150,47 @@ def encode_request(identity: str, sequence: int, command: Command) -> bytes:
     return bytes(envelope + inner)
 
 
+def encode_temperature_trial(identity: str, sequence: int, temperature: int) -> bytes:
+    """Reviewed fixed mask: ON, HEAT, MEDIUM, both swings, 23 or 24 °C.
+
+    No telemetry, dynamic bit 0x10, extra feature or unknown status word copied.
+    The client must validate the live precondition before calling this encoder.
+    """
+    if type(temperature) is not int or temperature not in (23, 24):
+        raise UnsupportedCommand("Only 23 and 24 degrees are in the trial")
+    if type(sequence) is not int or not 0 <= sequence <= 255:
+        raise ProtocolError("Sequence must be one byte")
+    canonical = normalize_identity(identity).encode("ascii")
+    inner = bytearray(STATUS_INNER)
+    inner[:4] = bytes.fromhex("ffff2200")
+    inner[9] = FrameType.REQUEST
+    inner[10:12] = Command.GROUP_SET.to_bytes(2, "big")
+    inner[22:34] = bytes.fromhex("0002 0001 0003 0001 0000 0000")
+    inner[35] = temperature - 16
+    inner[-1] = checksum(bytes(inner[:-1]))
+    envelope = bytearray(ENVELOPE_SIZE)
+    envelope[:4] = Direction.REQUEST.to_bytes(4, "big")
+    envelope[40:52] = canonical
+    envelope[75] = sequence
+    envelope[79] = len(inner)
+    return bytes(envelope + inner)
+
+
 class StreamDecoder:
     """Bounded TCP stream decoder with permanent failure after bad input."""
 
-    def __init__(self, identity: str, direction: Direction = Direction.RESPONSE) -> None:
+    def __init__(
+        self,
+        identity: str,
+        direction: Direction = Direction.RESPONSE,
+        *,
+        allow_temperature_trial: bool = False,
+    ) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
             raise ProtocolError("Unknown direction")
         self._direction = direction
+        self._allow_temperature_trial = allow_temperature_trial is True
         self._buffer = bytearray()
         self._failed = False
 
@@ -174,7 +218,14 @@ class StreamDecoder:
                 if len(self._buffer) - offset < total:
                     break
                 candidate = bytes(self._buffer[offset : offset + total])
-                frames.append(decode_frame(candidate, self._identity, self._direction))
+                frames.append(
+                    decode_frame(
+                        candidate,
+                        self._identity,
+                        self._direction,
+                        allow_temperature_trial=self._allow_temperature_trial,
+                    )
+                )
                 offset += total
             if offset:
                 del self._buffer[:offset]

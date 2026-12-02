@@ -16,6 +16,7 @@ def status(
     swing=3,
     flags=1,
     extra=0,
+    word11=0,
     target=25,
 ):
     """Build a fixture from the documented word offsets, not runtime encoder."""
@@ -31,6 +32,7 @@ def status(
         (26, swing),
         (28, flags),
         (30, extra),
+        (32, word11),
         (34, target - 16),
     ):
         inner[offset : offset + 2] = word.to_bytes(2, "big")

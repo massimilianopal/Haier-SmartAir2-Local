@@ -21,7 +21,13 @@ from .errors import (
     UncertainResult,
     UnsupportedCommand,
 )
-from .framing import MAX_CHUNK, StreamDecoder, encode_request, normalize_identity
+from .framing import (
+    MAX_CHUNK,
+    StreamDecoder,
+    encode_request,
+    encode_temperature_trial,
+    normalize_identity,
+)
 from .models import Command, DeviceState, Fan, FrameType, Mode
 
 
@@ -106,6 +112,7 @@ class Client:
         timing: Timing | None = None,
         allow_power_commands: bool = False,
         hardware_power_trial: bool = False,
+        allow_temperature_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
@@ -132,6 +139,11 @@ class Client:
                 allowed = False
             if not allowed:
                 raise UnsupportedCommand("Power requires a loopback or confirmed private LAN trial")
+        if allow_temperature_trial is True and not (
+            allow_power_commands is True and hardware_power_trial is True
+        ):
+            raise UnsupportedCommand("Temperature trial requires explicit power trial")
+        self._allow_temperature = allow_temperature_trial is True
         self._host = host
         self._identity = normalize_identity(identity)
         self._port = port
@@ -233,6 +245,32 @@ class Client:
             self._allow_power
             and self._snapshot.available
             and self._power_profile_supported(self._snapshot.state)
+        )
+
+    @staticmethod
+    def _temperature_profile_supported(state: DeviceState | None) -> bool:
+        return (
+            state is not None
+            and state.power
+            and state.mode is Mode.HEAT
+            and state.fan is Fan.MEDIUM
+            and state.target_temperature in (23, 24)
+            and state.airflow_word == 3
+            and not state.power_flags & ~0x11
+            and state.extra_flags == 0
+            and state.word11 == 0
+        )
+
+    @staticmethod
+    def _temperature_matches(state: DeviceState, target: int) -> bool:
+        return Client._temperature_profile_supported(state) and state.target_temperature == target
+
+    @property
+    def temperature_control_available(self) -> bool:
+        return (
+            self._allow_temperature
+            and self._snapshot.available
+            and self._temperature_profile_supported(self._snapshot.state)
         )
 
     def subscribe(self, callback: Callable[[Snapshot], None]) -> Callable[[], None]:
@@ -508,6 +546,7 @@ class Client:
         *,
         syncing: bool = False,
         preflight: DeviceState | None = None,
+        requested_target: int | None = None,
     ) -> DeviceState:
         if session.waiting >= self._timing.queue_limit:
             raise Busy("Request queue is full")
@@ -549,12 +588,31 @@ class Client:
                     desired = command is Command.ON
                     if before.power == desired:
                         return before  # no redundant write
+                elif command is Command.GROUP_SET:
+                    before = session.state
+                    if (
+                        not self._allow_temperature
+                        or type(requested_target) is not int
+                        or requested_target not in (23, 24)
+                        or before is None
+                        or preflight is None
+                        or not self._temperature_profile_supported(before)
+                        or not self._temperature_profile_supported(preflight)
+                        or before.target_temperature != preflight.target_temperature
+                    ):
+                        raise UnsupportedCommand("Temperature trial precondition not satisfied")
+                    if before.target_temperature == requested_target:
+                        return before
                 else:
                     before = None
 
                 sequence = session.sequence
                 session.sequence = (sequence + 1) & 0xFF
-                packet = encode_request(self._identity, sequence, command)
+                if command is Command.GROUP_SET:
+                    assert requested_target is not None
+                    packet = encode_temperature_trial(self._identity, sequence, requested_target)
+                else:
+                    packet = encode_request(self._identity, sequence, command)
                 pending = _Pending(sequence, loop.create_future())
                 session.pending = pending
                 try:
@@ -575,10 +633,16 @@ class Client:
                     )
                     if command is Command.QUERY:
                         raise SessionError("Query did not receive a valid response") from None
-                    raise UncertainResult("Power outcome unknown; command not replayed") from None
+                    raise UncertainResult(
+                        "Mutation outcome unknown; command not replayed"
+                    ) from None
                 finally:
                     session.pending = None
-                if before is not None and (
+                if command is Command.GROUP_SET:
+                    assert requested_target is not None
+                    if not self._temperature_matches(state, requested_target):
+                        raise CommandRejected("Temperature command or retained settings differ")
+                elif before is not None and (
                     state.power != (command is Command.ON)
                     or self._retained_settings(state) != self._retained_settings(before)
                 ):
@@ -637,3 +701,41 @@ class Client:
         ):
             raise CommandRejected("Readback differs from requested postcondition")
         return after
+
+    async def set_target_temperature(self, temperature: int) -> DeviceState:
+        """One explicit, narrow candidate group write; never replay."""
+        if (
+            not self._allow_temperature
+            or type(temperature) is not int
+            or temperature not in (23, 24)
+        ):
+            raise UnsupportedCommand("Temperature trial not permitted")
+        if self._power_lock.locked():
+            raise Busy("Another explicit mutation is in progress")
+        async with self._power_lock:
+            session = self._require_session()
+            before = await self._transaction(session, Command.QUERY)
+            if not self._temperature_profile_supported(before):
+                raise UnsupportedCommand("Temperature trial precondition not satisfied")
+            try:
+                await self._transaction(
+                    session,
+                    Command.GROUP_SET,
+                    preflight=before,
+                    requested_target=temperature,
+                )
+            except CommandRejected:
+                try:
+                    await self._transaction(session, Command.QUERY)
+                except SessionError:
+                    pass
+                raise
+            try:
+                after = await self._transaction(session, Command.QUERY)
+            except SessionError:
+                raise UncertainResult(
+                    "Temperature readback unavailable; command not replayed"
+                ) from None
+            if not self._temperature_matches(after, temperature):
+                raise CommandRejected("Temperature readback or retained settings differ")
+            return after

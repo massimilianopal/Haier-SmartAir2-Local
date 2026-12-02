@@ -74,3 +74,4 @@ class DeviceState:
     airflow_word: int
     power_flags: int
     extra_flags: int
+    word11: int

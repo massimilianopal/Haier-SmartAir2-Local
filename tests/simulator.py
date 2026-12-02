@@ -30,6 +30,12 @@ class Simulator:
         self.mode = 2
         self.fan = 1
         self.ambient = 17
+        self.extra = 0
+        self.word11 = 0
+        self.flags_extra = 0
+        self.change_swing_on_temperature = False
+        self.reject_temperature = False
+        self.group_frames = []
         self.delay = 0
         self.fragment = False
         self.drop_next = False
@@ -65,7 +71,9 @@ class Simulator:
             mode=self.mode,
             fan=self.fan,
             swing=self.swing,
-            flags=int(self.power),
+            flags=int(self.power) | self.flags_extra,
+            extra=self.extra,
+            word11=self.word11,
             target=self.target,
         )
 
@@ -81,7 +89,7 @@ class Simulator:
                 await writer.drain()
 
     async def _handle(self, reader, writer):
-        decoder = StreamDecoder(self.identity, Direction.REQUEST)
+        decoder = StreamDecoder(self.identity, Direction.REQUEST, allow_temperature_trial=True)
         try:
             if self.startup_report:
                 await self._send(writer, auxiliary_report(identity=self.identity) + self.state())
@@ -112,6 +120,12 @@ class Simulator:
                         self.power = frame.command is Command.ON
                         if self.change_swing_on_power:
                             self.swing ^= 2
+                    if frame.command is Command.GROUP_SET:
+                        self.group_frames.append(frame.inner)
+                        if not self.reject_temperature:
+                            self.target = frame.inner[35] + 16
+                            if self.change_swing_on_temperature:
+                                self.swing ^= 2
                     if self.before_reply:
                         self.before_reply()
                     if self.delay:

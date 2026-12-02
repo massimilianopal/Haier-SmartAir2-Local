@@ -49,7 +49,13 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                endpoint = Endpoint.from_data({**user_input, const.CONF_POWER_TRIAL: False})
+                endpoint = Endpoint.from_data(
+                    {
+                        **user_input,
+                        const.CONF_POWER_TRIAL: False,
+                        const.CONF_TEMPERATURE_TRIAL: False,
+                    }
+                )
                 check_legacy_disabled(self.hass, endpoint)
             except InvalidConfiguration as err:
                 errors["base"] = err.key
@@ -94,6 +100,9 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         CONF_HOST: user_input[CONF_HOST],
                         const.CONF_LAN_CONFIRMED: user_input.get(const.CONF_LAN_CONFIRMED, False),
                         const.CONF_POWER_TRIAL: user_input.get(const.CONF_POWER_TRIAL, False),
+                        const.CONF_TEMPERATURE_TRIAL: user_input.get(
+                            const.CONF_TEMPERATURE_TRIAL, False
+                        ),
                     }
                 )
                 check_legacy_disabled(self.hass, endpoint)
@@ -117,6 +126,10 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         data = endpoint.data()
                         if const.CONF_POWER_TRIAL in entry.data:
                             data[const.CONF_POWER_TRIAL] = endpoint.power_trial_confirmed
+                        if const.CONF_TEMPERATURE_TRIAL in entry.data:
+                            data[const.CONF_TEMPERATURE_TRIAL] = (
+                                endpoint.temperature_trial_confirmed
+                            )
                         return self.async_update_reload_and_abort(
                             entry,
                             data=data,
@@ -161,6 +174,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         probatio.Required(CONF_HOST): str,
                         probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
                         probatio.Optional(const.CONF_POWER_TRIAL, default=False): bool,
+                        probatio.Optional(const.CONF_TEMPERATURE_TRIAL, default=False): bool,
                     }
                 ),
                 user_input or {CONF_HOST: entry.data[CONF_HOST]},
