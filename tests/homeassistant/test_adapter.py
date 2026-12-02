@@ -575,3 +575,64 @@ async def test_fan_opt_in_guard_and_revoke(hass, simulator):
     with pytest.raises(HomeAssistantError):
         await change_fan("high")
     assert len(simulator.group_frames) == 4
+
+
+async def test_combined_controls_stable_and_separately_revocable(hass, simulator):
+    simulator.power = True
+    entry = await setup_entry(hass)
+    eid = entity_id(hass, entry)
+    controls = {const.CONF_POWER_TRIAL: True, const.CONF_TEMPERATURE_TRIAL: True}
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_COMBINED_TRIAL: True}
+    )
+    assert result["errors"] == {"base": "combined_requires_fan_trial"}
+    controls[const.CONF_FAN_TRIAL] = True
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+
+    async def call(service, **data):
+        return await hass.services.async_call(
+            CLIMATE_DOMAIN, service, {"entity_id": eid, **data}, blocking=True
+        )
+
+    await call("set_fan_mode", fan_mode="high")
+    assert not hass.states.get(eid).attributes["temperature_control_available"]
+    assert hass.states.get(eid).attributes["hvac_modes"] == ["heat"]
+    result = await reconfigure(
+        hass, entry, DATA[CONF_HOST], **controls, **{const.CONF_COMBINED_TRIAL: True}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    await hass.async_block_till_done()
+    assert entry.data[const.CONF_COMBINED_TRIAL] is True
+    assert entity_id(hass, entry) == eid
+    for fan in ("high", "auto", "low", "medium"):
+        await call("set_fan_mode", fan_mode=fan)
+        state = hass.states.get(eid)
+        assert state.attributes["temperature_control_available"] is True
+        assert state.attributes["temperature"] == 23
+        assert state.attributes["hvac_modes"] == ["off", "heat"]
+        await call("set_temperature", temperature=24)
+        state = hass.states.get(eid)
+        assert state.attributes["temperature"] == 24
+        assert state.attributes["fan_mode"] == fan
+        await call("turn_off")
+        assert hass.states.get(eid).state == "off"
+        assert hass.states.get(eid).attributes["hvac_modes"] == ["off", "heat"]
+        await call("turn_on")
+        state = hass.states.get(eid)
+        assert state.state == "heat"
+        assert state.attributes["temperature"] == 24
+        assert state.attributes["fan_mode"] == fan
+        assert state.attributes["reported_vertical_oscillation"] is True
+        assert state.attributes["reported_horizontal_oscillation"] is True
+        await call("set_temperature", temperature=23)
+    await call("set_fan_mode", fan_mode="auto")
+    await reconfigure(hass, entry, DATA[CONF_HOST], **controls)
+    await hass.async_block_till_done()
+    assert not entry.data.get(const.CONF_COMBINED_TRIAL)
+    assert not hass.states.get(eid).attributes["temperature_control_available"]
+    assert hass.states.get(eid).attributes["fan_control_available"]
+    with pytest.raises(HomeAssistantError):
+        await call("set_temperature", temperature=24)
+    await call("set_fan_mode", fan_mode="medium")
+    assert hass.states.get(eid).attributes["temperature_control_available"] is True

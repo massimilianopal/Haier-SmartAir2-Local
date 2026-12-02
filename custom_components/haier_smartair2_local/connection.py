@@ -40,6 +40,7 @@ class Endpoint:
     power_trial_confirmed: bool = False
     temperature_trial_confirmed: bool = False
     fan_trial_confirmed: bool = False
+    combined_trial_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -75,7 +76,10 @@ class Endpoint:
         fan = data.get(const.CONF_FAN_TRIAL) is True
         if fan and not temperature:
             raise InvalidConfiguration("fan_requires_temperature_trial")
-        return cls(str(address), identity, lan, power, temperature, fan)
+        combined = data.get(const.CONF_COMBINED_TRIAL) is True
+        if combined and not fan:
+            raise InvalidConfiguration("combined_requires_fan_trial")
+        return cls(str(address), identity, lan, power, temperature, fan, combined)
 
     def data(self) -> dict[str, str | bool]:
         data: dict[str, str | bool] = {
@@ -91,6 +95,8 @@ class Endpoint:
             data[const.CONF_TEMPERATURE_TRIAL] = True
         if self.fan_trial_confirmed:
             data[const.CONF_FAN_TRIAL] = True
+        if self.combined_trial_confirmed:
+            data[const.CONF_COMBINED_TRIAL] = True
         return data
 
 
@@ -146,6 +152,7 @@ def build_client(endpoint: Endpoint) -> Client:
             hardware_power_trial=True,
             allow_temperature_trial=checked.temperature_trial_confirmed,
             allow_fan_trial=checked.fan_trial_confirmed,
+            allow_combined_trial=checked.combined_trial_confirmed,
         )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
@@ -161,6 +168,7 @@ async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
                 power_trial_confirmed=False,
                 temperature_trial_confirmed=False,
                 fan_trial_confirmed=False,
+                combined_trial_confirmed=False,
             )
         )
         await client.start()

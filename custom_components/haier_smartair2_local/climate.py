@@ -172,6 +172,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             "temperature_trial": self._endpoint.temperature_trial_confirmed,
             "temperature_control_available": self._temperature_enabled,
             "fan_trial": self._endpoint.fan_trial_confirmed,
+            "combined_controls_trial": self._endpoint.combined_trial_confirmed,
             "fan_control_available": self._fan_enabled,
             "reported_target_temperature_c": state.target_temperature,
             "reported_mode": state.mode.name.lower() if state.mode is not None else None,

@@ -60,6 +60,7 @@ async def simulator(hass: HomeAssistant, monkeypatch, socket_enabled):
             hardware_power_trial=checked.power_trial_confirmed,
             allow_temperature_trial=checked.temperature_trial_confirmed,
             allow_fan_trial=checked.fan_trial_confirmed,
+            allow_combined_trial=checked.combined_trial_confirmed,
         )
 
     monkeypatch.setattr(connection, "build_client", factory)

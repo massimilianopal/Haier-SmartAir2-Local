@@ -55,7 +55,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
 
     def client(
-        self, *, power=False, trial=False, temperature_trial=False, fan_trial=False, **options
+        self,
+        *,
+        power=False,
+        trial=False,
+        temperature_trial=False,
+        fan_trial=False,
+        combined_trial=False,
+        **options,
     ):
         client = Client(
             "127.0.0.1",
@@ -65,6 +72,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             hardware_power_trial=trial,
             allow_temperature_trial=temperature_trial,
             allow_fan_trial=fan_trial,
+            allow_combined_trial=combined_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -299,13 +307,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         await pending
         self.assertTrue(self.sim.power)
 
-    async def ready_fan(self):
+    async def ready_fan(self, *, combined=False):
         self.sim.power = True
         return await self.ready(
             power=True,
             trial=True,
             temperature_trial=True,
             fan_trial=True,
+            combined_trial=combined,
             heartbeat=2,
             stale_after=3,
         )
@@ -425,6 +434,112 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             await client.set_fan(Fan.LOW)
         await pending
         self.assertTrue(self.sim.power)
+
+    async def test_combined_trial_requires_new_consent(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_combined_trial=True)
+        client = await self.ready_fan()
+        await client.set_fan(Fan.HIGH)
+        self.assertFalse(client.temperature_control_available)
+        self.assertFalse(client.power_control_available)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_target_temperature(24)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_power(False)
+        self.assertEqual(len(self.sim.group_frames), 1)
+        self.assertTrue(self.sim.power)
+
+    async def test_combined_temperature_preserves_each_fan_and_power(self):
+        client = await self.ready_fan(combined=True)
+        self.sim.flags_extra = 0x10
+        for fan in (Fan.HIGH, Fan.AUTO, Fan.LOW, Fan.MEDIUM):
+            await client.set_fan(fan)
+            self.assertTrue(client.temperature_control_available)
+            self.assertTrue(client.power_control_available)
+            for target in (24, 23):
+                actual = await client.set_target_temperature(target)
+                self.assertEqual(
+                    (actual.fan, actual.target_temperature, actual.airflow_word, actual.power),
+                    (fan, target, 3, True),
+                )
+                self.assertEqual(
+                    self.sim.group_frames[-1][24:36],
+                    bytes((0, fan, 0, 3, 0, 1, 0, 0, 0, 0, 0, target - 16)),
+                )
+            count = len(self.sim.group_frames)
+            await client.set_target_temperature(23)
+            self.assertEqual(len(self.sim.group_frames), count)
+            off = await client.set_power(False)
+            self.assertFalse(off.power)
+            self.assertEqual((off.fan, off.target_temperature, off.airflow_word), (fan, 23, 3))
+            self.assertTrue(client.power_control_available)
+            self.assertFalse(client.temperature_control_available)
+            self.assertFalse(client.fan_control_available)
+            on = await client.set_power(True)
+            self.assertTrue(on.power)
+            self.assertEqual((on.fan, on.target_temperature, on.airflow_word), (fan, 23, 3))
+            self.assertTrue(client.temperature_control_available)
+
+    async def test_combined_invalid_profile_blocks_nonmedium_writes(self):
+        client = await self.ready_fan(combined=True)
+        await client.set_fan(Fan.HIGH)
+        for attr, value in (
+            ("mode", 1),
+            ("swing", 1),
+            ("extra", 1),
+            ("word11", 1),
+            ("flags_extra", 8),
+            ("target", 31),
+            ("fan", 4),
+        ):
+            original = getattr(self.sim, attr)
+            setattr(self.sim, attr, value)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_target_temperature(24)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_power(False)
+            setattr(self.sim, attr, original)
+        self.assertEqual(len(self.sim.group_frames), 1)
+        self.assertTrue(self.sim.power)
+
+    async def test_combined_temperature_rejects_changed_fan_reply(self):
+        client = await self.ready_fan(combined=True)
+        await client.set_fan(Fan.HIGH)
+
+        def collateral():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.fan = Fan.AUTO
+
+        self.sim.before_reply = collateral
+        with self.assertRaises(CommandRejected):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def test_combined_temperature_rejects_changed_fan_readback(self):
+        client = await self.ready_fan(combined=True)
+        await client.set_fan(Fan.HIGH)
+
+        def collateral():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.target == 24:
+                self.sim.fan = Fan.AUTO
+
+        self.sim.before_reply = collateral
+        with self.assertRaises(CommandRejected):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def test_combined_temperature_uncertainty_no_replay(self):
+        client = await self.ready_fan(combined=True)
+        await client.set_fan(Fan.HIGH)
+
+        def fail_reply():
+            if self.sim.requests[-1][0] is Command.GROUP_SET:
+                self.sim.only_push = True
+
+        self.sim.before_reply = fail_reply
+        with self.assertRaises(UncertainResult):
+            await client.set_target_temperature(24)
+        self.assertEqual(len(self.sim.group_frames), 2)
 
     async def test_diagnostics_lifecycle_and_idempotence(self):
         client = self.client()

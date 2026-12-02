@@ -115,6 +115,7 @@ class Client:
         hardware_power_trial: bool = False,
         allow_temperature_trial: bool = False,
         allow_fan_trial: bool = False,
+        allow_combined_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
@@ -147,6 +148,9 @@ class Client:
             raise UnsupportedCommand("Temperature trial requires explicit power trial")
         if allow_fan_trial is True and allow_temperature_trial is not True:
             raise UnsupportedCommand("Fan trial requires explicit temperature trial")
+        if allow_combined_trial is True and allow_fan_trial is not True:
+            raise UnsupportedCommand("Combined trial requires explicit fan trial")
+        self._allow_combined = allow_combined_trial is True
         self._allow_fan = allow_fan_trial is True
         self._allow_temperature = allow_temperature_trial is True
         self._host = host
@@ -221,8 +225,9 @@ class Client:
     def snapshot(self) -> Snapshot:
         return self._snapshot
 
-    @staticmethod
-    def _power_profile_supported(state: DeviceState | None) -> bool:
+    def _power_profile_supported(self, state: DeviceState | None) -> bool:
+        if self._allow_combined and self._known_group_settings(state):
+            return True
         return (
             state is not None
             and state.mode is Mode.HEAT
@@ -241,6 +246,7 @@ class Client:
             state.target_temperature,
             state.airflow_word,
             state.extra_flags,
+            state.word11,
             state.power_flags & ~0x11,
         )
 
@@ -253,10 +259,9 @@ class Client:
         )
 
     @staticmethod
-    def _group_profile_supported(state: DeviceState | None) -> bool:
+    def _known_group_settings(state: DeviceState | None) -> bool:
         return (
             state is not None
-            and state.power
             and state.mode is Mode.HEAT
             and state.fan is not None
             and state.target_temperature in TEMPERATURE_RANGE_C
@@ -267,14 +272,22 @@ class Client:
         )
 
     @staticmethod
-    def _temperature_profile_supported(state: DeviceState | None) -> bool:
+    def _group_profile_supported(state: DeviceState | None) -> bool:
+        return state is not None and state.power and Client._known_group_settings(state)
+
+    def _temperature_profile_supported(self, state: DeviceState | None) -> bool:
         return (
-            state is not None and state.fan is Fan.MEDIUM and Client._group_profile_supported(state)
+            state is not None
+            and (state.fan is Fan.MEDIUM or self._allow_combined)
+            and self._group_profile_supported(state)
         )
 
-    @staticmethod
-    def _temperature_matches(state: DeviceState, target: int) -> bool:
-        return Client._temperature_profile_supported(state) and state.target_temperature == target
+    def _temperature_matches(self, state: DeviceState, target: int, fan: Fan) -> bool:
+        return (
+            self._temperature_profile_supported(state)
+            and state.target_temperature == target
+            and state.fan is fan
+        )
 
     @staticmethod
     def _fan_matches(state: DeviceState, target: int, fan: Fan) -> bool:
@@ -654,11 +667,13 @@ class Client:
                 session.sequence = (sequence + 1) & 0xFF
                 if command is Command.GROUP_SET:
                     assert requested_target is not None
+                    assert before is not None and before.fan is not None
+                    outbound_fan = before.fan if requested_fan is None else requested_fan
                     packet = (
                         encode_temperature_trial(self._identity, sequence, requested_target)
-                        if requested_fan is None
+                        if requested_fan is None and outbound_fan is Fan.MEDIUM
                         else encode_fan_trial(
-                            self._identity, sequence, requested_target, requested_fan
+                            self._identity, sequence, requested_target, outbound_fan
                         )
                     )
                 else:
@@ -691,7 +706,7 @@ class Client:
                 if command is Command.GROUP_SET:
                     assert requested_target is not None
                     matches = (
-                        self._temperature_matches(state, requested_target)
+                        self._temperature_matches(state, requested_target, outbound_fan)
                         if requested_fan is None
                         else self._fan_matches(state, requested_target, requested_fan)
                     )
@@ -770,7 +785,7 @@ class Client:
         async with self._power_lock:
             session = self._require_session()
             before = await self._transaction(session, Command.QUERY)
-            if not self._temperature_profile_supported(before):
+            if not self._temperature_profile_supported(before) or before.fan is None:
                 raise UnsupportedCommand("Temperature trial precondition not satisfied")
             try:
                 await self._transaction(
@@ -791,7 +806,7 @@ class Client:
                 raise UncertainResult(
                     "Temperature readback unavailable; command not replayed"
                 ) from None
-            if not self._temperature_matches(after, temperature):
+            if not self._temperature_matches(after, temperature, before.fan):
                 raise CommandRejected("Temperature readback or retained settings differ")
             return after
 
