@@ -26,12 +26,12 @@
           "host": "Nuovo indirizzo IPv4",
           "confirm_read_only_lan": "Confermo il collaudo LAN in sola lettura",
           "confirm_power_trial": "Abilita collaudo sperimentale ON/OFF",
-          "confirm_temperature_trial": "Abilita collaudo sperimentale temperatura"
+          "confirm_extended_temperature_trial": "Abilita collaudo temperatura esteso (16–30 °C)"
         },
         "data_description": {
           "confirm_read_only_lan": "Ho eseguito il backup e disabilitato la vecchia integrazione e autorizzo solo la lettura di questo apparecchio.",
           "confirm_power_trial": "Autorizzo accensione e spegnimento da Home Assistant; le altre impostazioni non saranno modificabili salvo esplicita conferma del collaudo temperatura.",
-          "confirm_temperature_trial": "Autorizzo esclusivamente 23–24 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni."
+          "confirm_extended_temperature_trial": "Autorizzo esclusivamente 16–30 °C in riscaldamento, con ventola media, entrambe le oscillazioni attive e climatizzatore acceso. Nessuna variazione di altre impostazioni."
         }
       }
     },

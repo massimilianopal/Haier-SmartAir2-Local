@@ -40,7 +40,8 @@ class FramingTests(unittest.TestCase):
                     self.assertEqual(frame.sequence, seq)
 
     def test_fixed_temperature_trial_payload(self):
-        for target, check in ((23, 0xDD), (24, 0xDE)):
+        for target in range(16, 31):
+            check = 0xD6 + target - 16
             packet = encode_temperature_trial(IDENTITY, 42, target)
             expected = bytes.fromhex(
                 "ffff22000000000000014d5f00000000000000000000000200010003000100000000"
@@ -50,15 +51,15 @@ class FramingTests(unittest.TestCase):
                 decode_frame(packet, IDENTITY, Direction.REQUEST)
             frame = decode_frame(packet, IDENTITY, Direction.REQUEST, allow_temperature_trial=True)
             self.assertEqual(frame.command, Command.GROUP_SET)
-            for offset in (84, 92, 102, 105, 107, 109, 111, 113, 115):
+            for offset in (84, 92, 102, 105, 107, 109, 111, 113, 114, 115):
                 tampered = changed(packet, offset, packet[offset] ^ 1, repair_checksum=True)
-                if offset == 115:  # switching to another valid target is permitted
-                    continue
+                if offset == 115:
+                    tampered = changed(packet, offset, 15, repair_checksum=True)
                 with self.assertRaises(UnsupportedCommand):
                     decode_frame(
                         tampered, IDENTITY, Direction.REQUEST, allow_temperature_trial=True
                     )
-        for value in (True, 22, 25, 23.0, "24"):
+        for value in (True, False, 15, 31, 23.0, "24", None):
             with self.assertRaises(UnsupportedCommand):
                 encode_temperature_trial(IDENTITY, 42, value)
         with self.assertRaises(ProtocolError):

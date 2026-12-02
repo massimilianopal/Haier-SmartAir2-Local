@@ -1,7 +1,7 @@
 """One supervised asyncio session per ordinary-profile appliance.
 
-Development stage: power candidates are disabled by default; no group-write
-path exists. Hardware validation and the HA adapter are separate gates.
+Development stage: mutations are disabled by default; only the dedicated power
+and fixed-profile temperature trials can be explicitly enabled.
 """
 
 import asyncio
@@ -28,7 +28,7 @@ from .framing import (
     encode_temperature_trial,
     normalize_identity,
 )
-from .models import Command, DeviceState, Fan, FrameType, Mode
+from .models import TEMPERATURE_RANGE_C, Command, DeviceState, Fan, FrameType, Mode
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +254,7 @@ class Client:
             and state.power
             and state.mode is Mode.HEAT
             and state.fan is Fan.MEDIUM
-            and state.target_temperature in (23, 24)
+            and state.target_temperature in TEMPERATURE_RANGE_C
             and state.airflow_word == 3
             and not state.power_flags & ~0x11
             and state.extra_flags == 0
@@ -593,7 +593,7 @@ class Client:
                     if (
                         not self._allow_temperature
                         or type(requested_target) is not int
-                        or requested_target not in (23, 24)
+                        or requested_target not in TEMPERATURE_RANGE_C
                         or before is None
                         or preflight is None
                         or not self._temperature_profile_supported(before)
@@ -707,7 +707,7 @@ class Client:
         if (
             not self._allow_temperature
             or type(temperature) is not int
-            or temperature not in (23, 24)
+            or temperature not in TEMPERATURE_RANGE_C
         ):
             raise UnsupportedCommand("Temperature trial not permitted")
         if self._power_lock.locked():

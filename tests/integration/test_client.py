@@ -197,7 +197,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         client = await self.ready_temperature()
         self.sim.flags_extra = 0x10
         self.assertTrue(client.temperature_control_available)
-        for desired in (24, 23):
+        for desired in (24, 23, 16, 30, 22, 25, 23):
             actual = await client.set_target_temperature(desired)
             self.assertEqual(actual.target_temperature, desired)
             self.assertEqual(actual.airflow_word, 3)
@@ -205,22 +205,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.sim.group_frames[-1][28:30], b"\x00\x01")
         self.assertEqual(
             [cmd for cmd, _ in self.sim.requests],
-            [
-                Command.QUERY,
-                Command.QUERY,
-                Command.GROUP_SET,
-                Command.QUERY,
-                Command.QUERY,
-                Command.GROUP_SET,
-                Command.QUERY,
-            ],
+            [Command.QUERY] + [Command.QUERY, Command.GROUP_SET, Command.QUERY] * 7,
         )
         await client.set_target_temperature(23)
-        self.assertEqual(len(self.sim.group_frames), 2)
-        for invalid in (22, 25, 23.0, True):
+        self.assertEqual(len(self.sim.group_frames), 7)
+        for invalid in (15, 31, 23.0, True):
             with self.assertRaises(UnsupportedCommand):
                 await client.set_target_temperature(invalid)
-        self.assertEqual(len(self.sim.group_frames), 2)
+        self.assertEqual(len(self.sim.group_frames), 7)
 
     async def test_temperature_trial_preflight_blocks_other_settings(self):
         client = await self.ready_temperature()
@@ -232,7 +224,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             ("extra", 1),
             ("word11", 1),
             ("flags_extra", 8),
-            ("target", 25),
+            ("target", 31),
         ):
             original = getattr(self.sim, attr)
             setattr(self.sim, attr, value)

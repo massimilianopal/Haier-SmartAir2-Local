@@ -468,13 +468,53 @@ async def test_temperature_opt_in_guard_and_revoke(hass, simulator):
     assert len(simulator.group_frames) == 1
     assert hass.states.get(eid).attributes["reported_vertical_oscillation"] is True
     assert hass.states.get(eid).attributes["reported_horizontal_oscillation"] is True
-    with pytest.raises(HomeAssistantError):
-        await set_temperature(25)
-    assert len(simulator.group_frames) == 1
+    assert hass.states.get(eid).attributes["min_temp"] == 16
+    assert hass.states.get(eid).attributes["max_temp"] == 30
+    for target in (16, 30, 25, 23):
+        await set_temperature(target)
+        assert hass.states.get(eid).attributes["temperature"] == target
+        assert hass.states.get(eid).attributes["reported_vertical_oscillation"] is True
+        assert hass.states.get(eid).attributes["reported_horizontal_oscillation"] is True
+    for invalid in (15, 31, 23.5):
+        with pytest.raises(HomeAssistantError):
+            await set_temperature(invalid)
+    assert len(simulator.group_frames) == 5
     await reconfigure(hass, entry, DATA[CONF_HOST], **{const.CONF_POWER_TRIAL: True})
     await hass.async_block_till_done()
     assert not entry.data.get(const.CONF_TEMPERATURE_TRIAL)
     assert hass.states.get(eid).attributes["power_only_trial"] is True
     with pytest.raises(HomeAssistantError):
         await set_temperature(23)
-    assert len(simulator.group_frames) == 1
+    assert len(simulator.group_frames) == 5
+
+
+async def test_old_temperature_consent_does_not_authorize_extended_trial(hass, simulator):
+    entry = make_entry(
+        hass,
+        {**DATA, const.CONF_POWER_TRIAL: True, "confirm_temperature_trial": True},
+    )
+    simulator.power = True
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    eid = entity_id(hass, entry)
+    assert hass.states.get(eid).attributes["power_only_trial"] is True
+    assert hass.states.get(eid).attributes["temperature_trial"] is False
+    assert hass.states.get(eid).attributes["temperature_control_available"] is False
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            "set_temperature",
+            {"entity_id": eid, "temperature": 25},
+            blocking=True,
+        )
+    assert not simulator.group_frames
+    result = await reconfigure(
+        hass,
+        entry,
+        DATA[CONF_HOST],
+        **{const.CONF_POWER_TRIAL: True, const.CONF_TEMPERATURE_TRIAL: True},
+    )
+    assert result["type"] is FlowResultType.ABORT
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).attributes["temperature_control_available"] is True
+    assert not simulator.group_frames

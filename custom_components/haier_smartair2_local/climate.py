@@ -1,4 +1,4 @@
-"""Confirmed climate state with an opt-in dedicated power-only trial."""
+"""Confirmed climate state with opt-in power and fixed-profile temperature trials."""
 
 from typing import Any, NoReturn
 
@@ -14,6 +14,7 @@ from .connection import Endpoint, InvalidConfiguration, check_legacy_disabled
 from .const import DOMAIN, REFERENCE_MODEL
 from .coordinator import HaierConfigEntry, HaierCoordinator
 from .protocol import DeviceState, Mode, SessionError, UnsupportedCommand
+from .protocol.models import TEMPERATURE_MAX_C, TEMPERATURE_MIN_C, TEMPERATURE_RANGE_C
 
 # SMART semantics are unresolved; do not make up an HA AUTO mapping.
 _REPORTED_MODES = {
@@ -89,11 +90,19 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
 
     @property
     def min_temp(self) -> float:
-        return 23.0 if self._endpoint.temperature_trial_confirmed else super().min_temp
+        return (
+            float(TEMPERATURE_MIN_C)
+            if self._endpoint.temperature_trial_confirmed
+            else super().min_temp
+        )
 
     @property
     def max_temp(self) -> float:
-        return 24.0 if self._endpoint.temperature_trial_confirmed else super().max_temp
+        return (
+            float(TEMPERATURE_MAX_C)
+            if self._endpoint.temperature_trial_confirmed
+            else super().max_temp
+        )
 
     @property
     def target_temperature_step(self) -> float:
@@ -185,7 +194,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
         if (
             not self._temperature_enabled
             or type(value) not in (int, float)
-            or value not in (23, 24)
+            or value not in TEMPERATURE_RANGE_C
             or kwargs.get("hvac_mode", HVACMode.HEAT) != HVACMode.HEAT
             # HA forwards service routing metadata together with the value.
             or set(kwargs)
@@ -202,7 +211,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_target_temperature(23 if value == 23 else 24)
+            await self.coordinator.client.set_target_temperature(int(value))
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key

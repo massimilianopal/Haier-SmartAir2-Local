@@ -8,7 +8,7 @@ A new connection starts with an empty decoder. No network I/O occurs here.
 import re
 
 from .errors import IdentityError, ProtocolError, UnsupportedCommand
-from .models import Command, Direction, Frame, FrameType
+from .models import TEMPERATURE_MIN_C, TEMPERATURE_RANGE_C, Command, Direction, Frame, FrameType
 
 ENVELOPE_SIZE = 80
 SHORT_INNER = 13
@@ -117,9 +117,10 @@ def decode_frame(
             and inner[4:9] == bytes(5)
             and inner[12:22] == bytes(10)
             and inner[22:34] == bytes.fromhex("0002 0001 0003 0001 0000 0000")
-            and inner[34:36] in (b"\x00\x07", b"\x00\x08")
+            and inner[34] == 0
+            and inner[35] + TEMPERATURE_MIN_C in TEMPERATURE_RANGE_C
         ):
-            pass  # Only the two exact trial payloads, never general group requests.
+            pass  # Fixed profile and bounded setpoint, never general group requests.
         else:
             raise UnsupportedCommand("Request opcode is not enabled")
     return Frame(direction, expected, sequence, kind, command, inner)
@@ -151,13 +152,13 @@ def encode_request(identity: str, sequence: int, command: Command) -> bytes:
 
 
 def encode_temperature_trial(identity: str, sequence: int, temperature: int) -> bytes:
-    """Reviewed fixed mask: ON, HEAT, MEDIUM, both swings, 23 or 24 °C.
+    """Reviewed fixed mask: ON, HEAT, MEDIUM, both swings, 16–30 °C.
 
     No telemetry, dynamic bit 0x10, extra feature or unknown status word copied.
     The client must validate the live precondition before calling this encoder.
     """
-    if type(temperature) is not int or temperature not in (23, 24):
-        raise UnsupportedCommand("Only 23 and 24 degrees are in the trial")
+    if type(temperature) is not int or temperature not in TEMPERATURE_RANGE_C:
+        raise UnsupportedCommand("Only integer setpoints 16–30 °C are in the trial")
     if type(sequence) is not int or not 0 <= sequence <= 255:
         raise ProtocolError("Sequence must be one byte")
     canonical = normalize_identity(identity).encode("ascii")
@@ -166,7 +167,7 @@ def encode_temperature_trial(identity: str, sequence: int, temperature: int) -> 
     inner[9] = FrameType.REQUEST
     inner[10:12] = Command.GROUP_SET.to_bytes(2, "big")
     inner[22:34] = bytes.fromhex("0002 0001 0003 0001 0000 0000")
-    inner[35] = temperature - 16
+    inner[35] = temperature - TEMPERATURE_MIN_C
     inner[-1] = checksum(bytes(inner[:-1]))
     envelope = bytearray(ENVELOPE_SIZE)
     envelope[:4] = Direction.REQUEST.to_bytes(4, "big")

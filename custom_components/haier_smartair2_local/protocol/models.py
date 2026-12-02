@@ -4,6 +4,12 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 
+# Remote-confirmed setpoint limits for this reference HEAT profile.
+TEMPERATURE_MIN_C = 16
+TEMPERATURE_MAX_C = 30
+TEMPERATURE_RANGE_C = range(TEMPERATURE_MIN_C, TEMPERATURE_MAX_C + 1)
+
+
 class Direction(IntEnum):
     REQUEST = 0x2714
     RESPONSE = 0x2715

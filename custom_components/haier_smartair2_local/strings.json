@@ -26,12 +26,12 @@
           "host": "New IPv4 address",
           "confirm_read_only_lan": "Confirm read-only LAN trial",
           "confirm_power_trial": "Enable experimental ON/OFF trial",
-          "confirm_temperature_trial": "Enable experimental temperature trial"
+          "confirm_extended_temperature_trial": "Enable extended experimental temperature trial (16–30 °C)"
         },
         "data_description": {
           "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
           "confirm_power_trial": "I authorize turning this appliance on or off from Home Assistant; other settings are not writable unless separately enabled for the temperature trial.",
-          "confirm_temperature_trial": "I authorize only 23–24 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change."
+          "confirm_extended_temperature_trial": "I authorize only 16–30 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change."
         }
       }
     },

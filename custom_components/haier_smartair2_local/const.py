@@ -1,7 +1,7 @@
 """Reference profile and pre-validation safeguards."""
 
 DOMAIN = "haier_smartair2_local"
-VERSION = "0.1.0-dev.5"
+VERSION = "0.1.0-dev.6"
 CONF_PROFILE = "profile"
 REFERENCE_PROFILE = "nebula_kzw_w001_word"
 REFERENCE_MODEL = "AS15NS1HRA-WF (KZW-W001)"
@@ -13,5 +13,6 @@ PROBE_TIMEOUT = 10.0
 SIMULATOR_ONLY = False
 CONF_LAN_CONFIRMED = "confirm_read_only_lan"
 CONF_POWER_TRIAL = "confirm_power_trial"
-CONF_TEMPERATURE_TRIAL = "confirm_temperature_trial"
+# New consent key: dev.5 authorized only 23–24 °C; never inherit it.
+CONF_TEMPERATURE_TRIAL = "confirm_extended_temperature_trial"
 LEGACY_DOMAIN = "haier_kzw_w002"
