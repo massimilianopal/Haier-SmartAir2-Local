@@ -1,5 +1,7 @@
 # Phase 1 protocol contract — conservative initial profile
 
+> Historical design/test baseline (2026-12-01). For the current release scope, physical results and remaining limitations, see [implementation status](implementation-status.md) and [roadmap](../ROADMAP.md).
+
 **Design decision (2026-12-01), not an implemented codec or hardware certification.** Evidence: [protocol notes](protocol.md), [observations 01–09](protocol-validation.md) and [architecture](architecture.md). Applies only to the initial Nebula word-layout profile. The owner agreed to proceed with a constrained design; live validation is tracked separately in [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5). No test client, physical writes or release are authorized here.
 
 ## Framing and identity

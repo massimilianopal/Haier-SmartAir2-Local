@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0 — 2026-12-04
+
+- Hardware-qualified main local controls on AS15NS1HRA-WF/KZW-W001: power, four modes, representative temperature/fan/swing in Heat/Cool/Dry, direct mode selection from OFF.
+- Single explicit control permission; backward-compatible saved trial controls and unchanged device/entity identity. Read-only default, no automatic writes.
+- Unchanged tested framing, validation, preflight, independent confirmation and reconnect behavior.
+- Documented reference-device support and limits; official app investigation deferred after Wi-Fi and 4G command failures.
+- Historical entries below describe earlier development stages; see implementation status for final validation.
+
 ## Unreleased — design and offline implementation
 
 - Established the project name Haier SmartAir2 Local and domain `haier_smartair2_local`.

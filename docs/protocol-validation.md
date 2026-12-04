@@ -1,5 +1,7 @@
 # Phase 1 protocol validation — word-based LAN dialect
 
+> Historical design/test baseline (2026-12-01). For the current release scope, physical results and remaining limitations, see [implementation status](implementation-status.md) and [roadmap](../ROADMAP.md).
+
 **Status (2026-12-01): source review complete; ordinary read/push and existing-adapter ON/OFF/group-write response classes observed; remaining field and safe write-mask validation pending.** This is a proposed evidence collection and codec specification, not an implementation or a vendor protocol specification. Issue [#2](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/2) stays open. The target remains the owner's Nebula AS15NS1HRA-WF with WN4616A / 0011800292B / KZW-W001. No new client, hardware test, production configuration change or release is authorized by this document.
 
 ## Pinned source evidence

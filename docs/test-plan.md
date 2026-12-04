@@ -1,5 +1,7 @@
 # Test plan and release gates
 
+> Historical design/test baseline (2026-12-01). For the current release scope, physical results and remaining limitations, see [implementation status](implementation-status.md) and [roadmap](../ROADMAP.md).
+
 **Status: Phase 2 offline implementation and reference HA simulator CI passed (2026-12-01).** See the [Phase 0 report](research/phase-0-it.md) for the earlier bounded listener regression reproduction and observed production incident.
 
 ## Automated tests

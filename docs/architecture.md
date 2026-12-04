@@ -1,5 +1,7 @@
 # Architecture and 0.1.0 scope
 
+> Historical design/test baseline (2026-12-01). For the current release scope, physical results and remaining limitations, see [implementation status](implementation-status.md) and [roadmap](../ROADMAP.md).
+
 **Status: approved design baseline — 2026-11-30 ([#1](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/1)).** Phase 1 design gates accepted on 2026-12-01; offline Phase 2 implementation may begin. The 2026-12-01 [conservative protocol contract](protocol-contract.md) defines the staged read/write boundary, with independent appliance verification tracked in [#5](https://github.com/massimilianopal/Haier-SmartAir2-Local/issues/5). This approval does not authorize physical-device testing, changes to a live Home Assistant instance or public release.
 
 ## Goals and boundaries

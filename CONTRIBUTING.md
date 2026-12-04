@@ -1,6 +1,6 @@
 # Contributing
 
-The project is in the design phase. Do not submit implementation changes until the scope and design gates in the [roadmap](ROADMAP.md) are approved.
+The initial reference-device release is available. See the [roadmap](ROADMAP.md) for scope and evidence requirements.
 
 - Use English for code, public-facing documentation, issue titles and commit messages; the original Italian research report is retained.
 - Distinguish source-verified behavior, owner-observed hardware, third-party reports, hypotheses and proposed choices. Never invent protocol bytes, test outcomes or supported models.
