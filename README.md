@@ -19,17 +19,21 @@ HEAT range endpoints and all fan/swing settings have been verified on the refere
 
 ## Install from Home Assistant Marketplace
 
-Use Settings → Marketplace → Add from link, and enter the [distribution repository](https://github.com/massimilianopal/Haier-SmartAir2-Local-Preview). Select Integration if prompted, install and restart Home Assistant. Before configuring, back up and disable/unload any old integration that controls the same appliance. Enter the private IPv4 address, module MAC, supported profile and optional name, confirm local connection, and choose **Enable controls** (off by default for read-only monitoring). Setup sends status queries only.
+Use Settings → Marketplace → Add from link, and enter the [official repository](https://github.com/massimilianopal/Haier-SmartAir2-Local). Select Integration if prompted, install and restart Home Assistant. Before configuring, back up and disable/unload any old integration that controls the same appliance. Enter the private IPv4 address, module MAC, supported profile and optional name, confirm local connection, and choose **Enable controls** (off by default for read-only monitoring). Setup sends status queries only.
 
-Existing preview users: update and restart without deleting/re-adding the entry. All-enabled dev.12 entries retain control permissions automatically. Earlier restricted entries retain their existing permissions until changed explicitly. Reconfigure now has one **Enable controls** checkbox for the full supported scope; clearing it disables writes. No change to device identity or entity ID. No automatic writes after upgrade or reconnect, and no automatic replay of unconfirmed commands.
+Existing preview users: the code and integration domain are unchanged, but Marketplace ownership is tied to the repository. Back up first and keep the Preview source installed until the migration is verified; do not delete the configured integration merely to change the source. All-enabled dev.12 entries retain control permissions automatically. Earlier restricted entries retain their existing permissions until changed explicitly. Reconfigure now has one **Enable controls** checkbox for the full supported scope; clearing it disables writes. No change to device identity or entity ID. No automatic writes after upgrade or reconnect, and no automatic replay of unconfirmed commands.
 
 ## Troubleshooting and rollback
 
 - If unavailable, confirm the local address/module identity, network access to TCP 56800 and that no competing integration is connected.
 - Do not expose port 56800 to the Internet. Back up before upgrading; if necessary, disable the integration or revert to the prior dev.12 build.
-- The official SmartAir2 app authenticated but commands failed on a different Wi-Fi VLAN and on mobile data. Commands succeeded when the phone was on the same IoT VLAN as the reference appliance. UDP discovery (7083) and direct local TCP connections (56800) were observed; application write payloads and cloud control remain unverified. This integration does not rely on that app.
+- The official SmartAir2 app authenticated but commands failed on a different Wi-Fi VLAN and on mobile data. Commands succeeded when the phone was on the same IoT VLAN as the reference appliance. UDP discovery (7083) and direct local TCP connections (56800) were observed. A subsequent complete TCP capture confirmed that official-app HEAT target changes use the same validated 4D5F group-write opcode and 6D01 status format as this integration; discovery decoding and cloud control remain unverified. This integration does not rely on that app.
 - Unexpected state/unsupported values cause controls to be withheld or the command to fail. Check the real appliance state; commands are not retried blindly.
 - Report unexpected behavior with redacted diagnostics; do not share raw packet captures, MACs, local addresses, credentials or other private information.
+
+## Optional offline diagnostic tools
+
+`tools/pcap_summary.py` summarizes a local classic Linux SLL2 IPv4 TCP capture without printing raw data or device identities. `tools/quick_test.sh` wraps tcpdump and that parser (requires Python 3, tcpdump, timeout, awk and permission to capture on the local host). Put both scripts in a private local test directory, then run `HAIER_TEST_DIR=/path/to/tests sh /path/to/tests/quick_test.sh APPLIANCE_IPV4 test-name 25`. Perform exactly one manual action after about five seconds. Full reports and raw captures stay in uniquely named local directories; only exact duplicate pushes are omitted from the short display. Never upload raw captures or private identifiers to the public repository. Longer captures remain necessary for reconnect/liveness tests or uncertain results.
 
 ## Development records
 
