@@ -3,47 +3,35 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add read-only trial device",
-        "description": "Experimental read-only hardware trial. Back up and disable the old Haier integration before connecting. Only a selected reference profile and literal IPv4 address are accepted; no control commands.",
+        "title": "Add Haier air conditioner",
+        "description": "Select the supported profile and enter the local IPv4 and module MAC. Disable competing Haier integrations first.",
         "data": {
           "host": "IPv4 address",
           "mac": "Module MAC address",
           "profile": "Device profile",
           "name": "Name",
-          "confirm_read_only_lan": "Confirm read-only LAN trial"
+          "confirm_read_only_lan": "Confirm local connection",
+          "enable_controls": "Enable controls"
         },
         "data_description": {
           "host": "Literal private IPv4 or loopback address.",
           "mac": "Twelve hexadecimal digits or six separated octets.",
           "profile": "Select the explicitly supported reference layout; the app name alone is not sufficient.",
-          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation."
+          "confirm_read_only_lan": "I have disabled other Haier integrations controlling this appliance and authorize the local connection.",
+          "enable_controls": "Enable power, Heat/Cool/Dry/Smart modes, and temperature, fan and swing in Heat/Cool/Dry. Leave off for read-only monitoring. No control commands during setup."
         }
       },
       "reconfigure": {
-        "title": "Configure experimental controls",
-        "description": "Identity and profile remain unchanged. Explicitly enable only the experimental controls required for manual testing.",
+        "title": "Configure Haier air conditioner",
+        "description": "Change the address or control permission. Identity and profile remain unchanged.",
         "data": {
-          "host": "New IPv4 address",
-          "confirm_read_only_lan": "Confirm read-only LAN trial",
-          "confirm_power_trial": "Enable experimental ON/OFF trial",
-          "confirm_extended_temperature_trial": "Enable extended experimental temperature trial (16–30 °C)",
-          "confirm_fan_trial": "Enable experimental fan trial",
-          "confirm_combined_controls_trial": "Enable combined temperature and ON/OFF trial with all fan speeds",
-          "confirm_swing_trial": "Enable experimental swing trial",
-          "confirm_mode_trial": "Enable experimental operating mode trial",
-          "confirm_non_heat_temperature_trial": "Enable experimental COOL and DRY temperature control",
-          "confirm_expanded_mode_trial": "Enable expanded mode and COOL/DRY fan/swing trial"
+          "host": "IPv4 address",
+          "confirm_read_only_lan": "Confirm local connection",
+          "enable_controls": "Enable controls"
         },
         "data_description": {
-          "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
-          "confirm_power_trial": "Authorize turning this appliance on or off; other settings require separate opt-in.",
-          "confirm_extended_temperature_trial": "I authorize only 16–30 °C in heat, medium fan, both oscillations enabled, while powered on. No other settings may change.",
-          "confirm_fan_trial": "Authorize fan-only changes (high, medium, low, auto) in HEAT, powered on, both oscillations enabled. Retain the current setpoint. Without combined control, restore medium fan to adjust temperature.",
-          "confirm_combined_controls_trial": "Authorize temperature and ON/OFF with every recognized fan speed in HEAT with both oscillations enabled. Temperature changes retain the fan setting and vice versa. No additional operating mode.",
-          "confirm_swing_trial": "Authorize the four oscillation settings (off, vertical, horizontal, both) and retention of those bits during temperature, fan and ON/OFF changes. HEAT only; temperature, fan and swing changes require power on. Exact fixed vane positions are unknown and may change.",
-          "confirm_mode_trial": "Authorize manual mode-only changes between HEAT, COOL, DRY and SMART (HA Auto) with power on, 24 °C, fan Auto and both oscillations off; dedicated ON/OFF may retain this exact profile. Other controls in non-HEAT modes and Fan Only remain disabled.",
-          "confirm_non_heat_temperature_trial": "Authorize integer setpoints 16–30 °C in COOL and DRY while powered on, retaining known mode, fan and swing settings. ON/OFF may retain these settings; HEAT/COOL/DRY mode changes retain the setpoint with Auto fan and swing off. SMART mode changes remain restricted to 24 °C. No new fan or swing controls outside HEAT. Hardware validation pending.",
-          "confirm_expanded_mode_trial": "Authorize direct selection of the four known modes, including from Off, retaining recognized settings, plus fan and swing changes in COOL and DRY while on. Selecting a mode from Off powers on the appliance. No accessory setting changes while off or in SMART, and no automatic command replay. New combinations still require physical validation."
+          "confirm_read_only_lan": "I have disabled other Haier integrations controlling this appliance and authorize the local connection.",
+          "enable_controls": "Enable power, Heat/Cool/Dry/Smart modes, and temperature, fan and swing in Heat/Cool/Dry. Leave off for read-only monitoring. No control commands during setup."
         }
       }
     },
@@ -51,10 +39,10 @@
       "invalid_host": "Enter a literal private or loopback IPv4 address.",
       "invalid_mac": "Enter a valid individual module MAC address.",
       "invalid_profile": "This module profile is not supported.",
-      "hardware_validation_pending": "Explicit confirmation is required for a physical LAN read-only trial.",
+      "hardware_validation_pending": "Confirm the local connection to the appliance.",
       "cannot_connect": "No valid status response was received. Check the address and identity.",
       "endpoint_busy": "A session or validation already owns this endpoint. Try again after it completes.",
-      "legacy_integration_active": "Disable and unload the old Haier integration before starting the trial.",
+      "legacy_integration_active": "Disable and unload the previous Haier integration.",
       "power_trial_existing_session": "First configure and verify the appliance in read-only mode without changing its address.",
       "temperature_requires_power_trial": "Enable the ON/OFF trial as well.",
       "fan_requires_temperature_trial": "Enable the temperature trial as well.",
@@ -71,7 +59,7 @@
   },
   "exceptions": {
     "read_only": {
-      "message": "This command is not permitted in the current trial."
+      "message": "This command is not available in the current state or configuration."
     },
     "invalid_host": {
       "message": "The configured address is invalid."
@@ -83,7 +71,7 @@
       "message": "The configured device profile is unsupported."
     },
     "hardware_validation_pending": {
-      "message": "Explicit confirmation is required for a physical LAN read-only trial."
+      "message": "Confirm the local connection to the appliance."
     },
     "endpoint_busy": {
       "message": "An active session or validation already owns this endpoint."
@@ -92,7 +80,7 @@
       "message": "Waiting for a validated device status response."
     },
     "legacy_integration_active": {
-      "message": "Disable and unload the old Haier integration before starting the trial."
+      "message": "Disable and unload the previous Haier integration."
     },
     "power_trial_failed": {
       "message": "Power command not confirmed or not allowed. Check the actual state; the command will not be retried automatically."

@@ -1,5 +1,6 @@
-"""Explicit reference profile, read-only validation and safe reconfiguration."""
+"""Reference-profile configuration and explicit control permission."""
 
+from collections.abc import Mapping
 from typing import Any
 
 import probatio
@@ -30,8 +31,24 @@ def _user_schema() -> probatio.Schema:
             ),
             probatio.Optional(CONF_NAME, default=const.DEFAULT_NAME): str,
             probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
+            probatio.Optional(const.CONF_ENABLE_CONTROLS, default=False): bool,
         }
     )
+
+
+def _control_permissions(user_input: dict[str, Any]) -> dict[str, bool]:
+    """Explicit consent only; preserve legacy storage and protocol guard semantics."""
+    enabled = user_input.get(const.CONF_ENABLE_CONTROLS) is True
+    return dict.fromkeys(const.CONTROL_TRIAL_KEYS, enabled)
+
+
+def _reconfigure_data(endpoint: Endpoint, previous: Mapping[str, Any]) -> dict[str, str | bool]:
+    """Explicitly clear formerly enabled keys when HA merges entry data."""
+    data = endpoint.data()
+    for key in (*const.CONTROL_TRIAL_KEYS, const.CONF_LAN_CONFIRMED):
+        if key in previous:
+            data[key] = data.get(key, False)
+    return data
 
 
 class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
@@ -52,14 +69,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                 endpoint = Endpoint.from_data(
                     {
                         **user_input,
-                        const.CONF_POWER_TRIAL: False,
-                        const.CONF_TEMPERATURE_TRIAL: False,
-                        const.CONF_FAN_TRIAL: False,
-                        const.CONF_COMBINED_TRIAL: False,
-                        const.CONF_SWING_TRIAL: False,
-                        const.CONF_MODE_TRIAL: False,
-                        const.CONF_NON_HEAT_TEMPERATURE_TRIAL: False,
-                        const.CONF_EXPANDED_MODE_TRIAL: False,
+                        **_control_permissions(user_input),
                     }
                 )
                 check_legacy_disabled(self.hass, endpoint)
@@ -95,7 +105,7 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change the address or explicitly opt in to the dedicated power trial."""
+        """Change the address or explicitly enable or disable all supported controls."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -105,28 +115,10 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         **entry.data,
                         CONF_HOST: user_input[CONF_HOST],
                         const.CONF_LAN_CONFIRMED: user_input.get(const.CONF_LAN_CONFIRMED, False),
-                        const.CONF_POWER_TRIAL: user_input.get(const.CONF_POWER_TRIAL, False),
-                        const.CONF_FAN_TRIAL: user_input.get(const.CONF_FAN_TRIAL, False),
-                        const.CONF_SWING_TRIAL: user_input.get(const.CONF_SWING_TRIAL, False),
-                        const.CONF_MODE_TRIAL: user_input.get(const.CONF_MODE_TRIAL, False),
-                        const.CONF_NON_HEAT_TEMPERATURE_TRIAL: user_input.get(
-                            const.CONF_NON_HEAT_TEMPERATURE_TRIAL, False
-                        ),
-                        const.CONF_EXPANDED_MODE_TRIAL: user_input.get(
-                            const.CONF_EXPANDED_MODE_TRIAL, False
-                        ),
-                        const.CONF_COMBINED_TRIAL: user_input.get(const.CONF_COMBINED_TRIAL, False),
-                        const.CONF_TEMPERATURE_TRIAL: user_input.get(
-                            const.CONF_TEMPERATURE_TRIAL, False
-                        ),
+                        **_control_permissions(user_input),
                     }
                 )
                 check_legacy_disabled(self.hass, endpoint)
-                if endpoint.power_trial_confirmed and (
-                    entry.state is not ConfigEntryState.LOADED
-                    or endpoint.host != entry.data.get(CONF_HOST)
-                ):
-                    raise InvalidConfiguration("power_trial_existing_session")
                 if entry.unique_id != endpoint.identity:
                     raise InvalidConfiguration("invalid_mac")
             except InvalidConfiguration as err:
@@ -139,32 +131,9 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     endpoint.host == entry.data.get(CONF_HOST)
                 ):
                     if entry.runtime_data.client.snapshot.available:
-                        data = endpoint.data()
-                        if const.CONF_POWER_TRIAL in entry.data:
-                            data[const.CONF_POWER_TRIAL] = endpoint.power_trial_confirmed
-                        if const.CONF_TEMPERATURE_TRIAL in entry.data:
-                            data[const.CONF_TEMPERATURE_TRIAL] = (
-                                endpoint.temperature_trial_confirmed
-                            )
-                        if const.CONF_FAN_TRIAL in entry.data:
-                            data[const.CONF_FAN_TRIAL] = endpoint.fan_trial_confirmed
-                        if const.CONF_COMBINED_TRIAL in entry.data:
-                            data[const.CONF_COMBINED_TRIAL] = endpoint.combined_trial_confirmed
-                        if const.CONF_SWING_TRIAL in entry.data:
-                            data[const.CONF_SWING_TRIAL] = endpoint.swing_trial_confirmed
-                        if const.CONF_MODE_TRIAL in entry.data:
-                            data[const.CONF_MODE_TRIAL] = endpoint.mode_trial_confirmed
-                        if const.CONF_NON_HEAT_TEMPERATURE_TRIAL in entry.data:
-                            data[const.CONF_NON_HEAT_TEMPERATURE_TRIAL] = (
-                                endpoint.non_heat_temperature_trial_confirmed
-                            )
-                        if const.CONF_EXPANDED_MODE_TRIAL in entry.data:
-                            data[const.CONF_EXPANDED_MODE_TRIAL] = (
-                                endpoint.expanded_mode_trial_confirmed
-                            )
                         return self.async_update_reload_and_abort(
                             entry,
-                            data=data,
+                            data=_reconfigure_data(endpoint, entry.data),
                             reload_even_if_entry_is_unchanged=False,
                         )
                     errors["base"] = "cannot_connect"
@@ -182,7 +151,9 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                         await probe(self.hass, endpoint)
                         if self._host_in_use(endpoint.host, exclude=entry.entry_id):
                             return self.async_abort(reason="endpoint_configured")
-                        result = self.async_update_reload_and_abort(entry, data=endpoint.data())
+                        result = self.async_update_reload_and_abort(
+                            entry, data=_reconfigure_data(endpoint, entry.data)
+                        )
                         committed = True
                         return result
                     except InvalidConfiguration as err:
@@ -205,19 +176,17 @@ class HaierConfigFlow(ConfigFlow, domain=const.DOMAIN):
                     {
                         probatio.Required(CONF_HOST): str,
                         probatio.Optional(const.CONF_LAN_CONFIRMED, default=False): bool,
-                        probatio.Optional(const.CONF_POWER_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_TEMPERATURE_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_FAN_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_COMBINED_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_SWING_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_MODE_TRIAL, default=False): bool,
-                        probatio.Optional(const.CONF_EXPANDED_MODE_TRIAL, default=False): bool,
-                        probatio.Optional(
-                            const.CONF_NON_HEAT_TEMPERATURE_TRIAL, default=False
-                        ): bool,
+                        probatio.Optional(const.CONF_ENABLE_CONTROLS, default=False): bool,
                     }
                 ),
-                user_input or entry.data,
+                user_input
+                if user_input is not None
+                else {
+                    **entry.data,
+                    const.CONF_ENABLE_CONTROLS: all(
+                        entry.data.get(key) is True for key in const.CONTROL_TRIAL_KEYS
+                    ),
+                },
             ),
             errors=errors,
         )
