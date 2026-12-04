@@ -66,6 +66,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         swing_trial=False,
         mode_trial=False,
         non_heat_temperature_trial=False,
+        expanded_mode_trial=False,
         **options,
     ):
         client = Client(
@@ -80,6 +81,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             allow_swing_trial=swing_trial,
             allow_mode_trial=mode_trial,
             allow_non_heat_temperature_trial=non_heat_temperature_trial,
+            allow_expanded_mode_trial=expanded_mode_trial,
             timing=timing(**options),
         )
         self.clients.append(client)
@@ -760,6 +762,161 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CommandRejected):
             await client.set_target_temperature(25)
         self.assertEqual(len(self.sim.group_frames), 2)
+
+    async def ready_expanded(self):
+        client = await self.ready_mode(non_heat_temperature_trial=True, expanded_mode_trial=True)
+        self.sim.mode = Mode.HEAT.value
+        self.sim.power = False
+        self.sim.fan = Fan.MEDIUM.value
+        self.sim.target = 23
+        self.sim.swing = 3
+        await client.query()
+        return client
+
+    async def test_expanded_modes_from_off_and_online_retaining_settings(self):
+        with self.assertRaises(UnsupportedCommand):
+            Client("127.0.0.1", IDENTITY, allow_expanded_mode_trial=True)
+        client = await self.ready_expanded()
+        expected_modes = {Mode.HEAT, Mode.COOL, Mode.DRY, Mode.SMART}
+        self.assertEqual(set(client.mode_choices), expected_modes)
+        for mode in (Mode.COOL, Mode.DRY, Mode.SMART, Mode.HEAT):
+            self.assertFalse(client.snapshot.state.power)
+            start = len(self.sim.requests)
+            result = await client.set_mode(mode, expected_power=False)
+            self.assertEqual(
+                (
+                    result.power,
+                    result.mode,
+                    result.target_temperature,
+                    result.fan,
+                    result.airflow_word,
+                ),
+                (True, mode, 23, Fan.MEDIUM, 3),
+            )
+            self.assertEqual(
+                [cmd for cmd, _ in self.sim.requests[start:]],
+                [Command.QUERY, Command.GROUP_SET, Command.QUERY],
+            )
+            self.assertTrue(client.power_control_available)
+            self.assertEqual(set(client.mode_choices), expected_modes)
+            await client.set_power(False)
+            self.assertEqual(set(client.mode_choices), expected_modes)
+        await client.set_mode(Mode.COOL)
+        for mode in (Mode.DRY, Mode.SMART, Mode.HEAT):
+            result = await client.set_mode(mode, expected_power=True)
+            self.assertEqual(
+                (result.mode, result.target_temperature, result.fan, result.airflow_word),
+                (mode, 23, Fan.MEDIUM, 3),
+            )
+        await client.set_power(False)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_mode(Mode.COOL, expected_power=True)
+        self.assertFalse(client.snapshot.state.power)
+
+    async def test_expanded_cool_and_dry_controls_preserve_mode(self):
+        client = await self.ready_expanded()
+        for mode in (Mode.COOL, Mode.DRY):
+            await client.set_mode(mode)
+            for fan in Fan:
+                self.assertTrue(client.fan_control_available)
+                result = await client.set_fan(fan, expected_mode=mode)
+                self.assertEqual((result.mode, result.fan), (mode, fan))
+            for swing in range(4):
+                self.assertTrue(client.swing_control_available)
+                result = await client.set_swing(swing, expected_mode=mode)
+                self.assertEqual((result.mode, result.airflow_word), (mode, swing))
+            for target in (16, 30, 25):
+                result = await client.set_target_temperature(target, expected_mode=mode)
+                self.assertEqual(
+                    (result.mode, result.target_temperature, result.fan, result.airflow_word),
+                    (mode, target, Fan.AUTO, 3),
+                )
+            await client.set_power(False)
+            count = len(self.sim.group_frames)
+            for change in (
+                client.set_fan(Fan.HIGH),
+                client.set_swing(1),
+                client.set_target_temperature(25),
+            ):
+                with self.assertRaises(UnsupportedCommand):
+                    await change
+            self.assertEqual(len(self.sim.group_frames), count)
+        await client.set_mode(Mode.SMART)
+        self.assertFalse(client.temperature_control_available)
+        self.assertFalse(client.swing_control_available)
+        self.assertFalse(client.fan_control_available)
+        for change in (
+            client.set_fan(Fan.HIGH),
+            client.set_swing(0),
+            client.set_target_temperature(24),
+        ):
+            with self.assertRaises(UnsupportedCommand):
+                await change
+
+    async def test_expanded_mode_rejects_unknown_settings(self):
+        client = await self.ready_expanded()
+        for field, invalid in (
+            ("mode", 3),
+            ("mode", 9),
+            ("fan", 4),
+            ("swing", 4),
+            ("target", 31),
+            ("flags_extra", 2),
+            ("extra", 1),
+            ("word11", 1),
+        ):
+            old = getattr(self.sim, field)
+            setattr(self.sim, field, invalid)
+            await client.query()
+            self.assertFalse(client.mode_control_available)
+            with self.assertRaises(UnsupportedCommand):
+                await client.set_mode(Mode.COOL)
+            setattr(self.sim, field, old)
+        self.assertFalse(self.sim.group_frames)
+
+    async def test_expanded_mode_from_off_rejection_no_hidden_on_or_replay(self):
+        client = await self.ready_expanded()
+        self.sim.reject_power = True
+        start = len(self.sim.requests)
+        with self.assertRaises(CommandRejected):
+            await client.set_mode(Mode.COOL)
+        writes = [cmd for cmd, _ in self.sim.requests[start:] if cmd is not Command.QUERY]
+        self.assertEqual(writes, [Command.GROUP_SET])
+        self.assertFalse(client.snapshot.state.power)
+
+    async def test_expanded_mode_readback_rejects_normalization(self):
+        client = await self.ready_expanded()
+        self.sim.change_swing_on_temperature = True
+        with self.assertRaises(CommandRejected):
+            await client.set_mode(Mode.DRY)
+        self.assertEqual(len(self.sim.group_frames), 1)
+        self.assertTrue(client.snapshot.state.power)
+        self.assertTrue(client.power_control_available)
+
+    async def test_expanded_mode_readback_timeout_no_replay(self):
+        client = await self.ready_expanded()
+
+        def fail_readback():
+            if self.sim.requests[-1][0] is Command.QUERY and self.sim.mode == Mode.COOL.value:
+                self.sim.silence = True
+
+        self.sim.before_reply = fail_readback
+        with self.assertRaises(UncertainResult):
+            await client.set_mode(Mode.COOL)
+        self.assertEqual(len(self.sim.group_frames), 1)
+
+    async def test_expanded_cool_fan_and_swing_reject_stale_mode(self):
+        client = await self.ready_expanded()
+        await client.set_mode(Mode.COOL)
+        count = len(self.sim.group_frames)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_fan(Fan.LOW, expected_mode=Mode.DRY)
+        with self.assertRaises(UnsupportedCommand):
+            await client.set_swing(1, expected_mode=Mode.DRY)
+        self.assertEqual(len(self.sim.group_frames), count)
+        self.sim.reject_fan = True
+        with self.assertRaises(CommandRejected):
+            await client.set_fan(Fan.LOW, expected_mode=Mode.COOL)
 
     async def test_mode_trial_requires_consent_and_exact_profile(self):
         with self.assertRaises(UnsupportedCommand):

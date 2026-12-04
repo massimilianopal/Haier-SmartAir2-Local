@@ -27,6 +27,7 @@ from .framing import (
     encode_request,
     encode_fan_trial,
     encode_mode_trial,
+    encode_expanded_mode_trial,
     encode_non_heat_temperature_trial,
     encode_swing_trial,
     encode_temperature_trial,
@@ -133,6 +134,7 @@ class Client:
         allow_swing_trial: bool = False,
         allow_mode_trial: bool = False,
         allow_non_heat_temperature_trial: bool = False,
+        allow_expanded_mode_trial: bool = False,
     ) -> None:
         if not host or not isinstance(host, str) or not 1 <= port <= 65535:
             raise ValueError("Invalid endpoint")
@@ -173,6 +175,11 @@ class Client:
             raise UnsupportedCommand("Mode trial requires explicit swing trial")
         if allow_non_heat_temperature_trial is True and allow_mode_trial is not True:
             raise UnsupportedCommand("Non-HEAT temperature trial requires explicit mode trial")
+        if allow_expanded_mode_trial is True and allow_non_heat_temperature_trial is not True:
+            raise UnsupportedCommand(
+                "Expanded mode trial requires explicit non-HEAT temperature trial"
+            )
+        self._allow_expanded_mode = allow_expanded_mode_trial is True
         self._allow_non_heat_temperature = allow_non_heat_temperature_trial is True
         self._allow_mode = allow_mode_trial is True
         self._allow_swing = allow_swing_trial is True
@@ -252,6 +259,8 @@ class Client:
         return self._snapshot
 
     def _power_profile_supported(self, state: DeviceState | None) -> bool:
+        if self._allow_expanded_mode and self._known_expanded_mode_settings(state):
+            return True
         if self._allow_non_heat_temperature and self._known_non_heat_temperature_settings(state):
             return True
         if self._allow_mode and self._known_mode_trial_settings(state):
@@ -326,7 +335,24 @@ class Client:
             and state.word11 == 0
         )
 
+    @staticmethod
+    def _known_expanded_mode_settings(state: DeviceState | None) -> bool:
+        return (
+            state is not None
+            and state.mode in MODE_TRIAL_MODES
+            and state.fan is not None
+            and state.target_temperature in TEMPERATURE_RANGE_C
+            and state.airflow_word in range(4)
+            and not state.power_flags & ~0x11
+            and state.extra_flags == 0
+            and state.word11 == 0
+        )
+
     def _mode_choices_for(self, state: DeviceState | None) -> tuple[Mode, ...]:
+        # A deliberate mode selection can power on directly. No preliminary ON
+        # in the remembered mode; no group write with power off.
+        if self._allow_expanded_mode and self._known_expanded_mode_settings(state):
+            return MODE_TRIAL_MODES
         if not self._allow_mode or state is None or not state.power:
             return ()
         if self._known_mode_trial_settings(state):
@@ -354,15 +380,28 @@ class Client:
     def mode_control_available(self) -> bool:
         return bool(self.mode_choices)
 
-    def _mode_matches(self, state: DeviceState, mode: Mode, target: int) -> bool:
+    def _mode_matches(
+        self, state: DeviceState, mode: Mode, target: int, fan: Fan, swing: int
+    ) -> bool:
         return (
-            mode in self._mode_choices_for(state)
+            state.power
+            and state.fan is fan
+            and state.airflow_word == swing
+            and mode in self._mode_choices_for(state)
             and state.mode is mode
             and state.target_temperature == target
         )
 
     def _group_profile_supported(self, state: DeviceState | None) -> bool:
         return state is not None and state.power and self._known_group_settings(state)
+
+    def _fan_swing_profile_supported(self, state: DeviceState | None) -> bool:
+        return self._group_profile_supported(state) or (
+            self._allow_expanded_mode
+            and state is not None
+            and state.power
+            and self._known_non_heat_temperature_settings(state)
+        )
 
     def _temperature_profile_supported(self, state: DeviceState | None) -> bool:
         return (
@@ -403,7 +442,7 @@ class Client:
         return (
             self._allow_swing
             and self._snapshot.available
-            and self._group_profile_supported(self._snapshot.state)
+            and self._fan_swing_profile_supported(self._snapshot.state)
         )
 
     @property
@@ -411,7 +450,7 @@ class Client:
         return (
             self._allow_fan
             and self._snapshot.available
-            and self._group_profile_supported(self._snapshot.state)
+            and self._fan_swing_profile_supported(self._snapshot.state)
         )
 
     @property
@@ -747,6 +786,7 @@ class Client:
                         or preflight is None
                         or type(requested_target) is not int
                         or requested_target not in TEMPERATURE_RANGE_C
+                        or before.power != preflight.power
                         or before.mode is not preflight.mode
                         or before.target_temperature != preflight.target_temperature
                         or before.fan is not preflight.fan
@@ -765,15 +805,15 @@ class Client:
                             or requested_target != before.target_temperature
                         ):
                             raise UnsupportedCommand("Mode trial precondition not satisfied")
-                        if before.mode is requested_mode:
+                        if before.mode is requested_mode and before.power:
                             return before
                     elif requested_swing is not None:
                         if (
                             not self._allow_swing
                             or type(requested_swing) is not int
                             or requested_swing not in range(4)
-                            or not self._group_profile_supported(before)
-                            or not self._group_profile_supported(preflight)
+                            or not self._fan_swing_profile_supported(before)
+                            or not self._fan_swing_profile_supported(preflight)
                             or requested_target != before.target_temperature
                         ):
                             raise UnsupportedCommand("Swing trial precondition not satisfied")
@@ -792,8 +832,8 @@ class Client:
                         if (
                             not self._allow_fan
                             or not isinstance(requested_fan, Fan)
-                            or not self._group_profile_supported(before)
-                            or not self._group_profile_supported(preflight)
+                            or not self._fan_swing_profile_supported(before)
+                            or not self._fan_swing_profile_supported(preflight)
                             or requested_target != before.target_temperature
                         ):
                             raise UnsupportedCommand("Fan trial precondition not satisfied")
@@ -811,7 +851,16 @@ class Client:
                     outbound_swing = (
                         before.airflow_word if requested_swing is None else requested_swing
                     )
-                    if requested_mode is not None:
+                    if requested_mode is not None and self._allow_expanded_mode:
+                        packet = encode_expanded_mode_trial(
+                            self._identity,
+                            sequence,
+                            requested_mode,
+                            requested_target,
+                            outbound_fan,
+                            outbound_swing,
+                        )
+                    elif requested_mode is not None:
                         packet = encode_mode_trial(
                             self._identity, sequence, requested_mode, requested_target
                         )
@@ -867,7 +916,9 @@ class Client:
                     assert requested_target is not None
                     assert before is not None and before.mode is not None
                     if not (
-                        self._mode_matches(state, requested_mode, requested_target)
+                        self._mode_matches(
+                            state, requested_mode, requested_target, outbound_fan, outbound_swing
+                        )
                         if requested_mode is not None
                         else self._group_matches(
                             state, requested_target, outbound_fan, outbound_swing, mode=before.mode
@@ -991,16 +1042,25 @@ class Client:
                 raise CommandRejected("Temperature readback or retained settings differ")
             return after
 
-    async def set_fan(self, fan: Fan) -> DeviceState:
+    async def set_fan(self, fan: Fan, *, expected_mode: Mode | None = None) -> DeviceState:
         """One fan-only candidate group write retaining the live setpoint."""
-        if not self._allow_fan or not isinstance(fan, Fan):
+        if (
+            not self._allow_fan
+            or not isinstance(fan, Fan)
+            or (expected_mode is not None and not isinstance(expected_mode, Mode))
+        ):
             raise UnsupportedCommand("Fan trial not permitted")
         if self._power_lock.locked():
             raise Busy("Another explicit mutation is in progress")
         async with self._power_lock:
             session = self._require_session()
             before = await self._transaction(session, Command.QUERY)
-            if not self._group_profile_supported(before) or before.target_temperature is None:
+            if (
+                not self._fan_swing_profile_supported(before)
+                or before.target_temperature is None
+                or before.mode is None
+                or (expected_mode is not None and before.mode is not expected_mode)
+            ):
                 raise UnsupportedCommand("Fan trial precondition not satisfied")
             target = before.target_temperature
             try:
@@ -1021,13 +1081,18 @@ class Client:
                 after = await self._transaction(session, Command.QUERY)
             except SessionError:
                 raise UncertainResult("Fan readback unavailable; command not replayed") from None
-            if not self._group_matches(after, target, fan, before.airflow_word):
+            if not self._group_matches(after, target, fan, before.airflow_word, mode=before.mode):
                 raise CommandRejected("Fan readback or retained settings differ")
             return after
 
-    async def set_swing(self, swing: int) -> DeviceState:
+    async def set_swing(self, swing: int, *, expected_mode: Mode | None = None) -> DeviceState:
         """Write one known oscillation mask, retaining the current fan and target."""
-        if not self._allow_swing or type(swing) is not int or swing not in range(4):
+        if (
+            not self._allow_swing
+            or type(swing) is not int
+            or swing not in range(4)
+            or (expected_mode is not None and not isinstance(expected_mode, Mode))
+        ):
             raise UnsupportedCommand("Swing trial not permitted")
         if self._power_lock.locked():
             raise Busy("Another explicit mutation is in progress")
@@ -1035,9 +1100,11 @@ class Client:
             session = self._require_session()
             before = await self._transaction(session, Command.QUERY)
             if (
-                not self._group_profile_supported(before)
+                not self._fan_swing_profile_supported(before)
                 or before.target_temperature is None
                 or before.fan is None
+                or before.mode is None
+                or (expected_mode is not None and before.mode is not expected_mode)
             ):
                 raise UnsupportedCommand("Swing trial precondition not satisfied")
             target, fan = before.target_temperature, before.fan
@@ -1059,20 +1126,30 @@ class Client:
                 after = await self._transaction(session, Command.QUERY)
             except SessionError:
                 raise UncertainResult("Swing readback unavailable; command not replayed") from None
-            if not self._group_matches(after, target, fan, swing):
+            if not self._group_matches(after, target, fan, swing, mode=before.mode):
                 raise CommandRejected("Swing readback or retained settings differ")
             return after
 
-    async def set_mode(self, mode: Mode) -> DeviceState:
-        """Explicit mode-only trial, no implicit power change or retry."""
-        if not self._allow_mode or not isinstance(mode, Mode) or mode not in MODE_TRIAL_MODES:
+    async def set_mode(self, mode: Mode, *, expected_power: bool | None = None) -> DeviceState:
+        """Explicit mode selection; expanded opt-in may power on directly."""
+        if (
+            not self._allow_mode
+            or not isinstance(mode, Mode)
+            or mode not in MODE_TRIAL_MODES
+            or (expected_power is not None and type(expected_power) is not bool)
+        ):
             raise UnsupportedCommand("Mode trial not permitted")
         if self._power_lock.locked():
             raise Busy("Another explicit mutation is in progress")
         async with self._power_lock:
             session = self._require_session()
             before = await self._transaction(session, Command.QUERY)
-            if mode not in self._mode_choices_for(before) or before.target_temperature is None:
+            if (
+                mode not in self._mode_choices_for(before)
+                or before.target_temperature is None
+                or before.fan is None
+                or (expected_power is not None and before.power != expected_power)
+            ):
                 raise UnsupportedCommand("Mode trial precondition not satisfied")
             target = before.target_temperature
             try:
@@ -1093,6 +1170,6 @@ class Client:
                 after = await self._transaction(session, Command.QUERY)
             except SessionError:
                 raise UncertainResult("Mode readback unavailable; command not replayed") from None
-            if not self._mode_matches(after, mode, target):
+            if not self._mode_matches(after, mode, target, before.fan, before.airflow_word):
                 raise CommandRejected("Mode readback or retained settings differ")
             return after

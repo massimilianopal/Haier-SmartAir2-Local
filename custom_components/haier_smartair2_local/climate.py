@@ -224,6 +224,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             "swing_trial": self._endpoint.swing_trial_confirmed,
             "mode_trial": self._endpoint.mode_trial_confirmed,
             "non_heat_temperature_trial": self._endpoint.non_heat_temperature_trial_confirmed,
+            "expanded_mode_trial": self._endpoint.expanded_mode_trial_confirmed,
             "mode_control_available": self._mode_enabled,
             "swing_control_available": self._swing_enabled,
             "fan_control_available": self._fan_enabled,
@@ -268,7 +269,7 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_mode(desired)
+            await self.coordinator.client.set_mode(desired, expected_power=state.power)
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key
@@ -329,11 +330,17 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             ) from None
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
-        if not self._fan_enabled or fan_mode not in _FAN_MODES:
+        state = self._reported
+        if (
+            not self._fan_enabled
+            or fan_mode not in _FAN_MODES
+            or state is None
+            or state.mode is None
+        ):
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_fan(_FAN_MODES[fan_mode])
+            await self.coordinator.client.set_fan(_FAN_MODES[fan_mode], expected_mode=state.mode)
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key
@@ -344,11 +351,19 @@ class HaierClimate(CoordinatorEntity[HaierCoordinator], ClimateEntity):
             ) from None
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
-        if not self._swing_enabled or swing_mode not in _SWING_MODES:
+        state = self._reported
+        if (
+            not self._swing_enabled
+            or swing_mode not in _SWING_MODES
+            or state is None
+            or state.mode is None
+        ):
             self._reject()
         try:
             check_legacy_disabled(self.hass, self._endpoint)
-            await self.coordinator.client.set_swing(_SWING_MODES[swing_mode])
+            await self.coordinator.client.set_swing(
+                _SWING_MODES[swing_mode], expected_mode=state.mode
+            )
         except InvalidConfiguration as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key=err.key

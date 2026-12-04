@@ -100,6 +100,7 @@ class Simulator:
             allow_swing_trial=True,
             allow_mode_trial=True,
             allow_non_heat_temperature_trial=True,
+            allow_expanded_mode_trial=True,
         )
         try:
             if self.startup_report:
@@ -133,6 +134,8 @@ class Simulator:
                             self.swing ^= 2
                     if frame.command is Command.GROUP_SET:
                         self.group_frames.append(frame.inner)
+                        if not self.reject_power:
+                            self.power = bool(frame.inner[29] & 1)
                         if not self.reject_mode:
                             self.mode = frame.inner[23]
                         if not self.reject_fan:

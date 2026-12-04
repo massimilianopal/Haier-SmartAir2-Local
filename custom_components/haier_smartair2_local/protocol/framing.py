@@ -76,6 +76,7 @@ def decode_frame(
     allow_swing_trial: bool = False,
     allow_mode_trial: bool = False,
     allow_non_heat_temperature_trial: bool = False,
+    allow_expanded_mode_trial: bool = False,
 ) -> Frame:
     """Validate a complete single frame, without guessing other dialects."""
     if not isinstance(direction, Direction):
@@ -139,6 +140,7 @@ def decode_frame(
                 or allow_swing_trial is True
                 or allow_mode_trial is True
                 or allow_non_heat_temperature_trial is True
+                or allow_expanded_mode_trial is True
             )
             and inner_length == STATUS_INNER
             and inner[4:9] == bytes(5)
@@ -152,9 +154,12 @@ def decode_frame(
                     and inner[34:36] == bytes((0, MODE_TRIAL_TARGET - TEMPERATURE_MIN_C))
                 )
                 or (
-                    allow_non_heat_temperature_trial is True
+                    (allow_non_heat_temperature_trial is True or allow_expanded_mode_trial is True)
                     and inner[22] == 0
-                    and inner[23] in NON_HEAT_TEMPERATURE_MODES
+                    and (
+                        inner[23] in NON_HEAT_TEMPERATURE_MODES
+                        or (allow_expanded_mode_trial is True and inner[23] in MODE_TRIAL_MODES)
+                    )
                     and inner[24] == 0
                     and inner[25] in range(4)
                     and inner[26] == 0
@@ -248,6 +253,15 @@ def encode_mode_trial(
     return _encode_group_for_mode(identity, sequence, mode, temperature, Fan.AUTO, 0)
 
 
+def encode_expanded_mode_trial(
+    identity: str, sequence: int, mode: Mode, temperature: int, fan: Fan, swing: int
+) -> bytes:
+    """Explicit mode selection with known retained settings and power on."""
+    if not isinstance(mode, Mode) or mode not in MODE_TRIAL_MODES:
+        raise UnsupportedCommand("Operating mode is not enabled")
+    return _encode_group_for_mode(identity, sequence, mode, temperature, fan, swing)
+
+
 def encode_non_heat_temperature_trial(
     identity: str, sequence: int, mode: Mode, temperature: int, fan: Fan, swing: int
 ) -> bytes:
@@ -308,6 +322,7 @@ class StreamDecoder:
         allow_swing_trial: bool = False,
         allow_mode_trial: bool = False,
         allow_non_heat_temperature_trial: bool = False,
+        allow_expanded_mode_trial: bool = False,
     ) -> None:
         self._identity = normalize_identity(identity)
         if not isinstance(direction, Direction):
@@ -318,6 +333,7 @@ class StreamDecoder:
         self._allow_swing_trial = allow_swing_trial is True
         self._allow_mode_trial = allow_mode_trial is True
         self._allow_non_heat_temperature_trial = allow_non_heat_temperature_trial is True
+        self._allow_expanded_mode_trial = allow_expanded_mode_trial is True
         self._buffer = bytearray()
         self._failed = False
 
@@ -355,6 +371,7 @@ class StreamDecoder:
                         allow_swing_trial=self._allow_swing_trial,
                         allow_mode_trial=self._allow_mode_trial,
                         allow_non_heat_temperature_trial=self._allow_non_heat_temperature_trial,
+                        allow_expanded_mode_trial=self._allow_expanded_mode_trial,
                     )
                 )
                 offset += total

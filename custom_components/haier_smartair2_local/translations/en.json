@@ -31,7 +31,8 @@
           "confirm_combined_controls_trial": "Enable combined temperature and ON/OFF trial with all fan speeds",
           "confirm_swing_trial": "Enable experimental swing trial",
           "confirm_mode_trial": "Enable experimental operating mode trial",
-          "confirm_non_heat_temperature_trial": "Enable experimental COOL and DRY temperature control"
+          "confirm_non_heat_temperature_trial": "Enable experimental COOL and DRY temperature control",
+          "confirm_expanded_mode_trial": "Enable expanded mode and COOL/DRY fan/swing trial"
         },
         "data_description": {
           "confirm_read_only_lan": "I have backed up and disabled the old integration and approve connecting only to this appliance for read-only validation.",
@@ -41,7 +42,8 @@
           "confirm_combined_controls_trial": "Authorize temperature and ON/OFF with every recognized fan speed in HEAT with both oscillations enabled. Temperature changes retain the fan setting and vice versa. No additional operating mode.",
           "confirm_swing_trial": "Authorize the four oscillation settings (off, vertical, horizontal, both) and retention of those bits during temperature, fan and ON/OFF changes. HEAT only; temperature, fan and swing changes require power on. Exact fixed vane positions are unknown and may change.",
           "confirm_mode_trial": "Authorize manual mode-only changes between HEAT, COOL, DRY and SMART (HA Auto) with power on, 24 °C, fan Auto and both oscillations off; dedicated ON/OFF may retain this exact profile. Other controls in non-HEAT modes and Fan Only remain disabled.",
-          "confirm_non_heat_temperature_trial": "Authorize integer setpoints 16–30 °C in COOL and DRY while powered on, retaining known mode, fan and swing settings. ON/OFF may retain these settings; HEAT/COOL/DRY mode changes retain the setpoint with Auto fan and swing off. SMART mode changes remain restricted to 24 °C. No new fan or swing controls outside HEAT. Hardware validation pending."
+          "confirm_non_heat_temperature_trial": "Authorize integer setpoints 16–30 °C in COOL and DRY while powered on, retaining known mode, fan and swing settings. ON/OFF may retain these settings; HEAT/COOL/DRY mode changes retain the setpoint with Auto fan and swing off. SMART mode changes remain restricted to 24 °C. No new fan or swing controls outside HEAT. Hardware validation pending.",
+          "confirm_expanded_mode_trial": "Authorize direct selection of the four known modes, including from Off, retaining recognized settings, plus fan and swing changes in COOL and DRY while on. Selecting a mode from Off powers on the appliance. No accessory setting changes while off or in SMART, and no automatic command replay. New combinations still require physical validation."
         }
       }
     },
@@ -59,7 +61,8 @@
       "combined_requires_fan_trial": "Enable the fan trial as well.",
       "swing_requires_combined_trial": "Enable the combined controls trial as well.",
       "mode_requires_swing_trial": "Enable the swing trial as well.",
-      "non_heat_temperature_requires_mode_trial": "Enable the operating mode trial as well."
+      "non_heat_temperature_requires_mode_trial": "Enable the operating mode trial as well.",
+      "expanded_mode_requires_non_heat_temperature_trial": "Enable the COOL and DRY temperature trial as well."
     },
     "abort": {
       "already_configured": "This module is already configured.",
@@ -123,6 +126,9 @@
     },
     "non_heat_temperature_requires_mode_trial": {
       "message": "Enable the operating mode trial as well."
+    },
+    "expanded_mode_requires_non_heat_temperature_trial": {
+      "message": "Enable the COOL and DRY temperature trial as well."
     }
   }
 }

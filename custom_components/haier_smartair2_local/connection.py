@@ -44,6 +44,7 @@ class Endpoint:
     swing_trial_confirmed: bool = False
     mode_trial_confirmed: bool = False
     non_heat_temperature_trial_confirmed: bool = False
+    expanded_mode_trial_confirmed: bool = False
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Endpoint":
@@ -91,6 +92,9 @@ class Endpoint:
         non_heat_temperature = data.get(const.CONF_NON_HEAT_TEMPERATURE_TRIAL) is True
         if non_heat_temperature and not mode:
             raise InvalidConfiguration("non_heat_temperature_requires_mode_trial")
+        expanded_mode = data.get(const.CONF_EXPANDED_MODE_TRIAL) is True
+        if expanded_mode and not non_heat_temperature:
+            raise InvalidConfiguration("expanded_mode_requires_non_heat_temperature_trial")
         return cls(
             str(address),
             identity,
@@ -102,6 +106,7 @@ class Endpoint:
             swing,
             mode,
             non_heat_temperature,
+            expanded_mode,
         )
 
     def data(self) -> dict[str, str | bool]:
@@ -126,6 +131,8 @@ class Endpoint:
             data[const.CONF_MODE_TRIAL] = True
         if self.non_heat_temperature_trial_confirmed:
             data[const.CONF_NON_HEAT_TEMPERATURE_TRIAL] = True
+        if self.expanded_mode_trial_confirmed:
+            data[const.CONF_EXPANDED_MODE_TRIAL] = True
         return data
 
 
@@ -185,6 +192,7 @@ def build_client(endpoint: Endpoint) -> Client:
             allow_swing_trial=checked.swing_trial_confirmed,
             allow_mode_trial=checked.mode_trial_confirmed,
             allow_non_heat_temperature_trial=checked.non_heat_temperature_trial_confirmed,
+            allow_expanded_mode_trial=checked.expanded_mode_trial_confirmed,
         )
     return Client(checked.host, checked.identity, port=const.PORT, allow_power_commands=False)
 
@@ -204,6 +212,7 @@ async def probe(hass: HomeAssistant, endpoint: Endpoint) -> None:
                 swing_trial_confirmed=False,
                 mode_trial_confirmed=False,
                 non_heat_temperature_trial_confirmed=False,
+                expanded_mode_trial_confirmed=False,
             )
         )
         await client.start()
