@@ -27,7 +27,7 @@ Existing preview users: update and restart without deleting/re-adding the entry.
 
 - If unavailable, confirm the local address/module identity, network access to TCP 56800 and that no competing integration is connected.
 - Do not expose port 56800 to the Internet. Back up before upgrading; if necessary, disable the integration or revert to the prior dev.12 build.
-- The official SmartAir2 app was able to authenticate but intermittently displayed Offline and failed to change temperature on Wi-Fi and mobile data during the reference tests. The cause was not established. This integration does not rely on that app.
+- The official SmartAir2 app authenticated but commands failed on a different Wi-Fi VLAN and on mobile data. Commands succeeded when the phone was on the same IoT VLAN as the reference appliance. UDP discovery (7083) and direct local TCP connections (56800) were observed; application write payloads and cloud control remain unverified. This integration does not rely on that app.
 - Unexpected state/unsupported values cause controls to be withheld or the command to fail. Check the real appliance state; commands are not retried blindly.
 - Report unexpected behavior with redacted diagnostics; do not share raw packet captures, MACs, local addresses, credentials or other private information.
 
