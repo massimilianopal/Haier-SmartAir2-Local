@@ -36,3 +36,8 @@ Word-layout read offsets: current temperature 12–13, mode 22–23 (SMART 0, CO
 - Investigate alternate byte/nibble layout (6001) only in future scope. Never select or probe a mutating alternate opcode on unverified hardware.
 
 Capture and fixture rules: use authorized, read-only observation initially, substitute synthetic identifiers, record frame context/version and expected decoded values, omit raw private addresses and tokens. Confirm license/notice requirements before reusing upstream fixture/code. Do not upload personal network captures.
+
+
+## Official app comparison (2026-12-04)
+
+A switch-port-mirrored capture subsequently covered the complete observed TCP application stream. The official app sent two checksum-valid 2714/4D5F type-01 group writes (37-byte inner frames, HEAT, fan=2, swing=0, power on, target 24 then 23 °C). Each was followed by checksum-valid 2715/6D01 type-02 and type-06 statuses reporting the matching target and retained settings. This independently confirms the ordinary group-write format and observed state semantics for this tested case; full byte-for-byte equality of reserved fields and sequence correlation was not inspected by the summary. Additional observed messages: 91-byte 2714/type-73 requests, 99-byte 2715/type-04 or type-74 reports with opcode 0F5A, and 64/68-byte messages with markers 5DF2/5DF3 (possible keepalive, unverified). UDP 7083 broadcast requests (77 bytes) and unicast responses (309 bytes) were not parsed as JSON. Discovery field layout and additional TCP semantics remain open. No runtime change.
